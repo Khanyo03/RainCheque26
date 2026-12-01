@@ -109,14 +109,45 @@ Open items:
 - There is no maximum attempt cap. A row that always fails blocks all later rows.
 - Published rows are never pruned, so `event_outbox` grows without limit.
 
-## Consumer retry and dead-letter strategy (Phase 2)
+## Location projection consumer (Phase 2)
 
-Not implemented yet. Planned behaviour:
+`EventLifecycleConsumer` (package `com.raincheque.location`) reads the lifecycle topic with consumer group `raincheque-location-projection` and `auto-offset-reset: earliest`. It loads only when both `raincheque.location.enabled=true` and `raincheque.kafka.enabled=true`. Offsets are committed by the container after each record is processed or sent to the DLT.
 
-1. Validate first: parse JSON, check `schemaVersion`, and check required fields (`messageId`, `eventId`, `eventType`, `eventVersion`, `occurredAt`, `payload.id`, `payload.title`, `payload.status`, and `payload.id == eventId`). An invalid message goes straight to the DLT without retries.
-2. For processing failures (for example a database outage), retry a bounded number of times with backoff, for example 3 retries with exponential delay starting at 1 second.
-3. After retries are exhausted, publish the original message to `raincheque.events.lifecycle.v1.DLT` with headers for the source topic, partition, offset and exception, then commit the offset so the partition keeps moving.
-4. Alert on DLT growth. Replay is a manual operation after the cause is fixed.
+`EventLocationProjector` applies each message to the `event_location` table:
+
+- The upsert is `INSERT ... ON CONFLICT (event_id) DO UPDATE ... WHERE event_location.event_version < EXCLUDED.event_version`. A duplicate (same version) or stale (lower version) message changes no rows and is logged at DEBUG. This makes the consumer idempotent without a separate `messageId` store.
+- `EVENT_CANCELLED` does not delete the row. It stores status `CANCELLED` with the message version, so a late `EVENT_PUBLISHED` or `EVENT_UPDATED` with a lower version is still rejected.
+- `EVENT_UPDATED` stores the payload status as given. Rows with status other than `PUBLISHED` are kept but excluded from discovery queries.
+- Coordinates that are missing, only half present, or out of range are stored as null, with no `location` point. Such events are kept but not found by spatial queries.
+- A payload without `startDate` is invalid because `start_time_utc` is required.
+
+### Versioning and stale messages
+
+The projector compares the message `eventVersion` with the version stored for that `eventId`:
+
+| Case | Result |
+|---|---|
+| No row for the event yet | Inserted, whatever the version. |
+| Message version higher than stored | Applied (row replaced). |
+| Message version equal to stored | Duplicate. Ignored. |
+| Message version lower than stored | Stale (out of order). Ignored. |
+
+An ignored message is a normal outcome. `EventLocationProjector.apply` returns `ProjectionOutcome.IGNORED_STALE_OR_DUPLICATE` instead of throwing, so the message is not retried, not sent to the DLT, and its offset is committed. Applied messages return `ProjectionOutcome.APPLIED`.
+
+The Micrometer counter `raincheque.location.projection` counts both outcomes with tag `outcome=applied` or `outcome=ignored` (visible at `/actuator/metrics/raincheque.location.projection` if that endpoint is exposed). A steady rise in `ignored` is expected after redeliveries or a DLT replay. A sudden spike can point to a producer resending old versions.
+
+## Consumer retry and dead-letter strategy
+
+Configured in `LocationKafkaConfig` with a Spring Kafka `DefaultErrorHandler`:
+
+1. Invalid messages are not retried. This covers values that are not valid JSON for schema v1 (`InvalidLifecycleMessageException`) and validation failures (`IllegalArgumentException`, for example an unknown `schemaVersion`, missing required fields, `payload.id != eventId`, or a missing `startDate`). They go straight to the DLT.
+2. Other failures (for example a database outage) are retried 3 times with exponential backoff: 1 s, 2 s, 4 s.
+3. After retries, `DeadLetterPublishingRecoverer` publishes the original record to `raincheque.events.lifecycle.v1.DLT` with the standard `kafka_dlt-*` headers (source topic, partition, offset, exception class and message). Then the offset is committed and the partition keeps moving.
+4. Alert on DLT growth. Replay is manual after the cause is fixed. Replaying is safe because the upsert is versioned.
+
+## Startup backfill
+
+When the location module and Kafka are both enabled, `LocationBackfillRunner` runs on `ApplicationReadyEvent`. If `event_location` is empty, it writes an `EVENT_PUBLISHED` outbox row for every event currently `PUBLISHED` (100 per transaction), so existing events reach the projection through the normal outbox and Kafka path. If the table already has rows it does nothing. A failure is logged and does not stop startup. Turn it off with `raincheque.location.backfill-on-startup=false`.
 
 ## Time zone assumption
 
@@ -133,6 +164,8 @@ Event start and end times are stored as `LocalDateTime` with no zone. They are r
 | `raincheque.kafka.topic.lifecycle-dlt` | none | `raincheque.events.lifecycle.v1.DLT` | Dead-letter topic name. |
 | `raincheque.kafka.outbox.poll-interval-ms` | none | `1000` | Relay polling delay. |
 | `raincheque.kafka.outbox.send-timeout-seconds` | none | `10` | Wait for broker acknowledgement. |
+| `raincheque.location.enabled` | `RAINCHEQUE_LOCATION_ENABLED` | `false` | Turns on the projection repository, projector, and (with Kafka) consumer and backfill. Needs PostgreSQL with PostGIS. |
+| `raincheque.location.backfill-on-startup` | none | `true` | Enqueue published events at startup when the projection is empty. |
 
 ## Running locally
 
