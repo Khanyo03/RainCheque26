@@ -4,7 +4,7 @@ import com.raincheque.entity.*;
 import com.raincheque.repository.BookingRepository;
 import com.raincheque.repository.TicketBatchJobRepository;
 import net.jqwik.api.*;
-import net.jqwik.api.lifecycle.BeforeProperty;
+import net.jqwik.api.lifecycle.BeforeTry;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -34,7 +34,7 @@ class BatchTransactionIsolationPropertyTest {
     private BookingTicketGenerator bookingTicketGenerator;
     private BatchTicketService batchTicketService;
 
-    @BeforeProperty
+    @BeforeTry
     void setUp() {
         bookingRepository = Mockito.mock(BookingRepository.class);
         batchJobRepository = Mockito.mock(TicketBatchJobRepository.class);

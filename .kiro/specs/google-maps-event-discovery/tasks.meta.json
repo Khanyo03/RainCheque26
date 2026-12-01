@@ -1,0 +1,116 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "Inspect frontend and backend repositories.": [
+      {
+        "executionId": "047267a8-0fb9-4604-b449-59600b427fa5",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1795860619566
+      }
+    ],
+    "Identify the existing Event entity, event lifecycle, event status values, event details route, authentication/JWT implementation, API gateway, and database.": [
+      {
+        "executionId": "047267a8-0fb9-4604-b449-59600b427fa5",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1795860646715
+      }
+    ],
+    "Identify current Spring Boot, Spring Cloud, Java, React, and Node versions.": [
+      {
+        "executionId": "047267a8-0fb9-4604-b449-59600b427fa5",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1795860647072
+      }
+    ],
+    "Identify existing Kafka infrastructure and conventions.": [
+      {
+        "executionId": "047267a8-0fb9-4604-b449-59600b427fa5",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1795860647403
+      }
+    ],
+    "Record proposed files to create/change before implementation.": [
+      {
+        "executionId": "047267a8-0fb9-4604-b449-59600b427fa5",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1795860647740
+      }
+    ],
+    "Confirm no TypeScript/TSX is introduced.": [
+      {
+        "executionId": "047267a8-0fb9-4604-b449-59600b427fa5",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1795860647986
+      }
+    ],
+    "Run baseline frontend and backend tests.": [
+      {
+        "executionId": "047267a8-0fb9-4604-b449-59600b427fa5",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1795860658157
+      },
+      {
+        "executionId": "497baef1-ee96-47da-80bb-44a57523c47b",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796114555273
+      },
+      {
+        "executionId": "4be6a589-6845-400f-acb4-bd3f271af5aa",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796115349086
+      }
+    ],
+    "Define versioned lifecycle event envelope.": [
+      {
+        "executionId": "4be6a589-6845-400f-acb4-bd3f271af5aa",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796115388455
+      },
+      {
+        "executionId": "c779244f-0666-4c98-8d74-bc8fe0351e7f",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796117310716
+      }
+    ],
+    "Confirm stable event ID and version semantics.": [
+      {
+        "executionId": "c779244f-0666-4c98-8d74-bc8fe0351e7f",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796117319084
+      }
+    ],
+    "Implement or reuse transactional outbox in Event Service.": [
+      {
+        "executionId": "c779244f-0666-4c98-8d74-bc8fe0351e7f",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796117329337
+      }
+    ],
+    "Publish `EVENT_PUBLISHED`, `EVENT_UPDATED`, and `EVENT_CANCELLED`.": [
+      {
+        "executionId": "c779244f-0666-4c98-8d74-bc8fe0351e7f",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796117339523
+      }
+    ],
+    "Add schema validation and producer tests.": [
+      {
+        "executionId": "c779244f-0666-4c98-8d74-bc8fe0351e7f",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796117347962
+      },
+      {
+        "executionId": "0402f435-240f-4867-973b-9cdbb79f3d44",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796118322835
+      }
+    ],
+    "Document Kafka topic, key, retention, retry, and dead-letter strategy.": [
+      {
+        "executionId": "0402f435-240f-4867-973b-9cdbb79f3d44",
+        "chatSessionId": "sess_909ea13d-3edb-4afb-a565-a30510d5a8ec",
+        "timestamp": 1796118331663
+      }
+    ]
+  }
+}

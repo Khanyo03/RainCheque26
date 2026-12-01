@@ -168,6 +168,12 @@
             <version>28.2.0</version>
         </dependency>
 
+        <!-- Kafka (lifecycle event outbox relay) -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
         <!-- Property-Based Testing with jqwik -->
         <dependency>
             <groupId>net.jqwik</groupId>

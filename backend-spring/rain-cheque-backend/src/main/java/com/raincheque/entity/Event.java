@@ -58,6 +58,10 @@ public class Event {
     @Column(name = "is_featured")
     private boolean featured = false;
 
+    @Version
+    @Column(name = "version", nullable = false, columnDefinition = "bigint default 0")
+    private long version;
+
     @OneToMany(mappedBy = "event", cascade = CascadeType.ALL, orphanRemoval = true)
     @JsonManagedReference
     private List<TicketTier> ticketTiers;

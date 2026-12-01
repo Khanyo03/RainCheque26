@@ -17,6 +17,27 @@ spring:
       secret: ${SPRING_SECURITY_JWT_SECRET}
       expiration: 86400000 # 24 hours in milliseconds
       refresh-expiration: 604800000 # 7 days
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    admin:
+      fail-fast: false
+raincheque:
+  events:
+    time-zone: ${RAINCHEQUE_EVENTS_TIME_ZONE:Africa/Johannesburg}
+  kafka:
+    enabled: ${RAINCHEQUE_KAFKA_ENABLED:false}
+    topic:
+      lifecycle: raincheque.events.lifecycle.v1
+      lifecycle-dlt: raincheque.events.lifecycle.v1.DLT
+    outbox:
+      poll-interval-ms: 1000
+      send-timeout-seconds: 10
 
 server:
   port: 8081

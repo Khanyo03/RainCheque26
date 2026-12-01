@@ -5,10 +5,10 @@ INSERT INTO users (email, password_hash, full_name, role, email_verified, create
 ('user@example.com', '$2a$12$Zp9xUOw.cLZux/IFw3R3oeg9myr0981hGlhgcRPEIfI3DYyLYC5MO.', 'John Doe', 'USER', TRUE, CURRENT_TIMESTAMP);
 
 -- Insert venues
-INSERT INTO venues (name, address, city, country, capacity, contact_email, metadata) VALUES
-('Grand Theater', '123 Broadway', 'New York', 'USA', 1500, 'contact@grandtheater.com', JSON '{"parking": true, "accessible": true}'),
-('City Arena', '456 Sports Blvd', 'Los Angeles', 'USA', 5000, 'info@cityarena.com', JSON '{"parking": true, "foodCourt": true}'),
-('Jazz Club', '789 Music Lane', 'Chicago', 'USA', 300, 'bookings@jazzclub.com', JSON '{"ageRestriction": 21, "dinnerService": true}');
+INSERT INTO venues (name, address, city, country, capacity, contact_email, metadata, latitude, longitude) VALUES
+('Grand Theater', '123 Broadway', 'New York', 'USA', 1500, 'contact@grandtheater.com', JSON '{"parking": true, "accessible": true}', 40.7590, -73.9845),
+('City Arena', '456 Sports Blvd', 'Los Angeles', 'USA', 5000, 'info@cityarena.com', JSON '{"parking": true, "foodCourt": true}', 34.0430, -118.2673),
+('Jazz Club', '789 Music Lane', 'Chicago', 'USA', 300, 'bookings@jazzclub.com', JSON '{"ageRestriction": 21, "dinnerService": true}', 41.8781, -87.6298);
 
 -- Insert events (venue_id must match auto-generated venue IDs)
 INSERT INTO events (title, description, short_description, venue_id, start_time, end_time, category, status, is_featured, metadata) VALUES

@@ -38,6 +38,12 @@ public class Venue {
     @Column(nullable = false)
     private Integer capacity;
     
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
     @Column(name = "contact_email")
     private String contactEmail;
     

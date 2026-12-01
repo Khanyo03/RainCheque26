@@ -50,6 +50,13 @@ spring:
   mail:
     host: localhost
     port: 25
+  kafka:
+    admin:
+      auto-create: false
+      fail-fast: false
+raincheque:
+  kafka:
+    enabled: false
 
 server:
   port: 0
