@@ -7,6 +7,8 @@ import com.raincheque.entity.Event;
 import com.raincheque.entity.TicketTier;
 import com.raincheque.entity.Venue;
 import com.raincheque.exception.ResourceNotFoundException;
+import com.raincheque.messaging.EventLifecycleOutboxWriter;
+import com.raincheque.messaging.EventLifecycleType;
 import com.raincheque.repository.EventRepository;
 import com.raincheque.repository.EventSpecifications;
 import com.raincheque.repository.VenueRepository;
@@ -32,6 +34,7 @@ public class EventService {
     
     private final EventRepository eventRepository;
     private final VenueRepository venueRepository;
+    private final EventLifecycleOutboxWriter outboxWriter;
     
     /**
      * Get all published events with pagination
@@ -109,7 +112,7 @@ public class EventService {
     public Event createEvent(Event event) {
         log.info("Creating new event: {}", event.getTitle());
         event.setStatus(Event.EventStatus.DRAFT);
-        return eventRepository.save(event);
+        return saveAndRecord(event, null);
     }
     
     /**
@@ -119,6 +122,7 @@ public class EventService {
     public Event updateEvent(Long id, Event eventDetails) {
         log.info("Updating event with ID: {}", id);
         Event event = getEventById(id);
+        Event.EventStatus previousStatus = event.getStatus();
         
         event.setTitle(eventDetails.getTitle());
         event.setDescription(eventDetails.getDescription());
@@ -132,7 +136,7 @@ public class EventService {
         event.setMetadata(eventDetails.getMetadata());
         event.setFeatured(eventDetails.isFeatured());
         
-        return eventRepository.save(event);
+        return saveAndRecord(event, previousStatus);
     }
     
     /**
@@ -142,8 +146,9 @@ public class EventService {
     public Event updateEventStatus(Long id, Event.EventStatus status) {
         log.info("Updating event status - ID: {}, new status: {}", id, status);
         Event event = getEventById(id);
+        Event.EventStatus previousStatus = event.getStatus();
         event.setStatus(status);
-        return eventRepository.save(event);
+        return saveAndRecord(event, previousStatus);
     }
     
     /**
@@ -153,7 +158,42 @@ public class EventService {
     public void deleteEvent(Long id) {
         log.info("Deleting event with ID: {}", id);
         Event event = getEventById(id);
+        if (event.getStatus() == Event.EventStatus.PUBLISHED) {
+            // The row is about to disappear, so no flush will bump the version: use version + 1.
+            outboxWriter.record(event, EventLifecycleType.EVENT_CANCELLED, event.getVersion() + 1);
+        }
         eventRepository.delete(event);
+    }
+
+    /**
+     * Decide which lifecycle message (if any) a status transition produces.
+     */
+    private EventLifecycleType resolveLifecycleType(Event.EventStatus previous, Event.EventStatus current) {
+        boolean wasPublished = previous == Event.EventStatus.PUBLISHED;
+        if (current == Event.EventStatus.PUBLISHED) {
+            return wasPublished ? EventLifecycleType.EVENT_UPDATED : EventLifecycleType.EVENT_PUBLISHED;
+        }
+        if (wasPublished) {
+            return current == Event.EventStatus.CANCELLED
+                    ? EventLifecycleType.EVENT_CANCELLED
+                    : EventLifecycleType.EVENT_UPDATED;
+        }
+        return null;
+    }
+
+    /**
+     * Save the event. When the transition produces a lifecycle message, flush first so the
+     * incremented version is available, then write the outbox row in the same transaction.
+     * Uses save + flush (not saveAndFlush) so existing save() stubs keep working.
+     */
+    private Event saveAndRecord(Event event, Event.EventStatus previousStatus) {
+        EventLifecycleType type = resolveLifecycleType(previousStatus, event.getStatus());
+        Event saved = eventRepository.save(event);
+        if (type != null) {
+            eventRepository.flush();
+            outboxWriter.record(event, type);
+        }
+        return saved;
     }
     
     // =====================================================
@@ -227,7 +267,7 @@ public class EventService {
         event.setMetadata(request.metadata());
         event.setStatus(Event.EventStatus.DRAFT);
 
-        Event saved = eventRepository.save(event);
+        Event saved = saveAndRecord(event, null);
         return mapToResponse(saved);
     }
 
@@ -245,6 +285,7 @@ public class EventService {
         Venue venue = venueRepository.findById(request.venueId())
                 .orElseThrow(() -> new ResourceNotFoundException("Venue not found with id: " + request.venueId()));
 
+        Event.EventStatus previousStatus = event.getStatus();
         event.setTitle(request.title());
         event.setDescription(request.description());
         event.setShortDescription(request.shortDescription());
@@ -255,7 +296,7 @@ public class EventService {
         event.setFeatured(request.featured() != null ? request.featured() : false);
         event.setMetadata(request.metadata());
 
-        Event saved = eventRepository.save(event);
+        Event saved = saveAndRecord(event, previousStatus);
         return mapToResponse(saved);
     }
 
@@ -270,8 +311,9 @@ public class EventService {
         Event event = eventRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + id));
 
+        Event.EventStatus previousStatus = event.getStatus();
         event.setStatus(request.status());
-        Event saved = eventRepository.save(event);
+        Event saved = saveAndRecord(event, previousStatus);
         return mapToResponse(saved);
     }
 

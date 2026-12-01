@@ -1,5 +1,6 @@
 package com.raincheque.service;
 
+import com.raincheque.messaging.EventLifecycleOutboxWriter;
 import com.raincheque.dto.EventResponse;
 import com.raincheque.entity.Event;
 import com.raincheque.entity.Event.EventStatus;
@@ -43,7 +44,7 @@ class AdminListingPropertyTest {
     void setUp() {
         eventRepository = mock(EventRepository.class);
         venueRepository = mock(VenueRepository.class);
-        eventService = new EventService(eventRepository, venueRepository);
+        eventService = new EventService(eventRepository, venueRepository, mock(EventLifecycleOutboxWriter.class));
     }
 
     @Property(tries = 100)

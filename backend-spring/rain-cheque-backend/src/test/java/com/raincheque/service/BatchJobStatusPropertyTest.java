@@ -7,7 +7,7 @@ import com.raincheque.entity.User;
 import com.raincheque.repository.BookingRepository;
 import com.raincheque.repository.TicketBatchJobRepository;
 import net.jqwik.api.*;
-import net.jqwik.api.lifecycle.BeforeProperty;
+import net.jqwik.api.lifecycle.BeforeTry;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +30,7 @@ class BatchJobStatusPropertyTest {
     private BookingRepository bookingRepository;
     private BookingTicketGenerator bookingTicketGenerator;
 
-    @BeforeProperty
+    @BeforeTry
     void setUp() {
         batchJobRepository = mock(TicketBatchJobRepository.class);
         bookingRepository = mock(BookingRepository.class);

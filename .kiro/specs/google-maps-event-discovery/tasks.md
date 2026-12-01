@@ -3,23 +3,23 @@
 Build in small, testable increments. Before editing, inspect the existing Rain Cheque repositories and report which services, entities, endpoints, authentication, Kafka setup, and frontend components already exist. Reuse them; do not scaffold duplicates.
 
 ## Phase 0 — Repository discovery and baseline
-- [ ] Inspect frontend and backend repositories.
-- [ ] Identify the existing Event entity, event lifecycle, event status values, event details route, authentication/JWT implementation, API gateway, and database.
-- [ ] Identify current Spring Boot, Spring Cloud, Java, React, and Node versions.
-- [ ] Identify existing Kafka infrastructure and conventions.
-- [ ] Record proposed files to create/change before implementation.
-- [ ] Confirm no TypeScript/TSX is introduced.
-- [ ] Run baseline frontend and backend tests.
+- [x] Inspect frontend and backend repositories.
+- [x] Identify the existing Event entity, event lifecycle, event status values, event details route, authentication/JWT implementation, API gateway, and database.
+- [x] Identify current Spring Boot, Spring Cloud, Java, React, and Node versions.
+- [x] Identify existing Kafka infrastructure and conventions.
+- [x] Record proposed files to create/change before implementation.
+- [x] Confirm no TypeScript/TSX is introduced.
+- [x] Run baseline frontend and backend tests.
 
 Acceptance: a short repository assessment identifies reuse points and any blockers before code changes.
 
 ## Phase 1 — Data contract and event publishing
-- [ ] Define versioned lifecycle event envelope.
-- [ ] Confirm stable event ID and version semantics.
-- [ ] Implement or reuse transactional outbox in Event Service.
-- [ ] Publish `EVENT_PUBLISHED`, `EVENT_UPDATED`, and `EVENT_CANCELLED`.
-- [ ] Add schema validation and producer tests.
-- [ ] Document Kafka topic, key, retention, retry, and dead-letter strategy.
+- [x] Define versioned lifecycle event envelope.
+- [x] Confirm stable event ID and version semantics.
+- [x] Implement or reuse transactional outbox in Event Service.
+- [x] Publish `EVENT_PUBLISHED`, `EVENT_UPDATED`, and `EVENT_CANCELLED`.
+- [x] Add schema validation and producer tests.
+- [x] Document Kafka topic, key, retention, retry, and dead-letter strategy.
 
 Acceptance: event lifecycle changes produce reliable, versioned Kafka messages without breaking existing event management.
 
