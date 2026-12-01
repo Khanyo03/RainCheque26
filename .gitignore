@@ -2,3 +2,5 @@
 .env
 .env.local
 .env.*.local
+# Event images uploaded at runtime
+backend-spring/rain-cheque-backend/uploads/
