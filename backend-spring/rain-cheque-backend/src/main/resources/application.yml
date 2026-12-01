@@ -25,6 +25,11 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+    consumer:
+      group-id: raincheque-location-projection
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
     admin:
       fail-fast: false
 raincheque:
@@ -38,6 +43,14 @@ raincheque:
     outbox:
       poll-interval-ms: 1000
       send-timeout-seconds: 10
+
+  location:
+    enabled: ${RAINCHEQUE_LOCATION_ENABLED:false}
+    backfill-on-startup: true
+    max-radius-km: 50
+    default-limit: 100
+    max-limit: 200
+    max-bounds-span-degrees: 5.0
 
 server:
   port: 8081
