@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Menu, X, Ticket, User, LogOut, LayoutDashboard, Settings } from 'lucide-react';
+import { Menu, X, Ticket, User, LogOut, LayoutDashboard, Settings, MapPin } from 'lucide-react';
 import Logo from './Logo';
 
 const Navbar = () => {
@@ -48,8 +48,11 @@ const Navbar = () => {
           </Link>
 
           <div className="hidden md:flex items-center space-x-2">
-            
-            
+            <Link to="/discover" className={navLink}>
+              <MapPin className="w-5 h-5 mr-1" />
+              Discover
+            </Link>
+
             {isLoggedIn ? (
               <>
                 <Link to="/dashboard" className={navLink}>
@@ -124,7 +127,8 @@ const Navbar = () => {
         {isOpen && (
           <div className="md:hidden py-4 border-t-8 border-white">
             <Link to="/events" className={mobileLink} onClick={() => setIsOpen(false)}>Events</Link>
-            
+            <Link to="/discover" className={mobileLink} onClick={() => setIsOpen(false)}>Discover</Link>
+
             {isLoggedIn ? (
               <>
                 <Link to="/dashboard" className={mobileLink} onClick={() => setIsOpen(false)}>Dashboard</Link>

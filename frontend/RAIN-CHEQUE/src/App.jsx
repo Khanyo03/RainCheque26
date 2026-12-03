@@ -15,6 +15,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const TicketsPage = lazy(() => import('./pages/TicketsPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const EventsPage = lazy(() => import('./pages/EventsPage'));
+const EventDiscoveryPage = lazy(() => import('./pages/EventDiscoveryPage'));
 const EventDetailPage = lazy(() => import('./pages/EventDetailPage'));
 const EventManagementPage = lazy(() => import('./pages/EventManagementPage'));
 const EventFormPage = lazy(() => import('./pages/EventFormPage'));
@@ -30,6 +31,7 @@ function App() {
               <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/events" element={<EventsPage />} />
+                <Route path="/discover" element={<EventDiscoveryPage />} />
                 <Route path="/events/:id" element={<EventDetailPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
