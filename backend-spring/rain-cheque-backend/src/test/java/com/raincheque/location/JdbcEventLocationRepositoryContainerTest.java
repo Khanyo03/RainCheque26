@@ -223,6 +223,16 @@ class JdbcEventLocationRepositoryContainerTest {
         assertThat(searchBounds(-34.5, 18.0, -33.5, 19.0, null, null, null, 1)).containsExactly(1L);
     }
 
+    @Test
+    void boundsCombinesCategoryWithDateWindow() {
+        Instant may15 = Instant.parse("2030-05-15T00:00:00Z");
+        // Music events are 1 and 3; only 3 overlaps a window starting May 15.
+        assertThat(searchBounds(-34.5, 18.0, -33.5, 19.0, may15, null, "Music", 100)).containsExactly(3L);
+        assertThat(searchBounds(-34.5, 18.0, -33.5, 19.0, may15, null, "music", 100)).isEmpty();
+        assertThat(searchBounds(-34.5, 18.0, -33.5, 19.0, null, Instant.parse("2030-05-02T00:00:00Z"), "Music", 100))
+                .containsExactly(1L);
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private int upsert(long id, long version, String category, String status, Instant start, Instant end,

@@ -52,6 +52,12 @@ raincheque:
     max-limit: 200
     max-bounds-span-degrees: 5.0
 
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
 server:
   port: 8081
   address: 0.0.0.0

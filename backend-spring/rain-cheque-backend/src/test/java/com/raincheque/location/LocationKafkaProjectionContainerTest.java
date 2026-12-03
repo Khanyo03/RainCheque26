@@ -14,7 +14,9 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -36,6 +38,9 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * End-to-end: lifecycle JSON on Kafka -> EventLifecycleConsumer -> EventLocationProjector -> PostGIS.
@@ -46,6 +51,7 @@ import static org.awaitility.Awaitility.await;
  * <p>Skipped when Docker is not available. Tests share one context, so each uses its own event IDs.
  */
 @Testcontainers(disabledWithoutDocker = true)
+@AutoConfigureMockMvc
 @SpringBootTest(classes = RainChequeBackendApplication.class,
         properties = {
                 "raincheque.location.enabled=true",
@@ -83,6 +89,7 @@ class LocationKafkaProjectionContainerTest {
     @MockitoBean
     private JavaMailSender javaMailSender;
 
+    @Autowired private MockMvc mockMvc;
     @Autowired private KafkaTemplate<String, String> kafkaTemplate;
     @Autowired private EventLocationRepository repository;
     @Autowired private MeterRegistry meterRegistry;
@@ -163,6 +170,43 @@ class LocationKafkaProjectionContainerTest {
 
         await().atMost(TIMEOUT).untilAsserted(() ->
                 assertThat(counter("applied").count()).isGreaterThan(appliedBefore));
+    }
+
+    @Test
+    void projectedEventIsServedByDiscoveryEndpointsAndCancelledEventDisappears() throws Exception {
+        long id = 9_000_005L;
+        send(message(id, 1, EventLifecycleType.EVENT_PUBLISHED, "Discoverable", "PUBLISHED"));
+        awaitRow(id, 1);
+
+        // The event is not in the JPA tables, so there is no ticket tier and minPrice is null.
+        mockMvc.perform(get("/api/v1/discovery/events/nearby")
+                        .param("latitude", "-33.9249").param("longitude", "18.4241").param("radiusMeters", "1000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + id + ")].title").value("Discoverable"))
+                .andExpect(jsonPath("$.items[?(@.id == " + id + ")].minPrice").value(
+                        org.hamcrest.Matchers.contains((Object) null)));
+        mockMvc.perform(get("/api/v1/discovery/events")
+                        .param("north", "-33.0").param("south", "-34.0").param("east", "19.0").param("west", "18.0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + id + ")].detailsPath").value("/events/" + id));
+        mockMvc.perform(get("/api/v1/discovery/events/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.title").value("Discoverable"))
+                .andExpect(jsonPath("$.minPrice").value(org.hamcrest.Matchers.nullValue()));
+
+        send(message(id, 2, EventLifecycleType.EVENT_CANCELLED, "Discoverable", "CANCELLED"));
+        awaitRow(id, 2);
+
+        mockMvc.perform(get("/api/v1/discovery/events/" + id)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/discovery/events/nearby")
+                        .param("latitude", "-33.9249").param("longitude", "18.4241").param("radiusMeters", "1000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + id + ")]").isEmpty());
+        mockMvc.perform(get("/api/v1/discovery/events")
+                        .param("north", "-33.0").param("south", "-34.0").param("east", "19.0").param("west", "18.0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + id + ")]").isEmpty());
     }
 
     // ---------------------------------------------------------------- helpers

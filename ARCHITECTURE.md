@@ -154,6 +154,10 @@ Home, Events, Event Detail, Login, Register, Dashboard, Tickets, Profile, Admin 
 
 `Navbar`, `EventCard`, `EventFilters`, `TicketCard`, `ImageUploader`, `PaginationControls`, `LoadingSpinner`, `ErrorAlert`, plus the `ProtectedRoute`/`AdminRoute` guards.
 
+### Discovery Module and Routing
+
+The map-based event discovery feature lives in the same Spring Boot application as the rest of the backend (a modular monolith). Its public read endpoints are under `GET /api/v1/discovery/**` and are permitted in `SecurityConfig`. There is no API Gateway: the frontend calls the backend directly using `VITE_API_BASE_URL`, nginx only serves the SPA, and CORS is controlled by `app.cors.allowed-origins`. See `docs/discovery/discovery-api.md` for details.
+
 ## Request Flow: Ticket Purchase (illustrative)
 
 1. A user browses published events (`GET /api/v1/events`) and opens an event detail page.
