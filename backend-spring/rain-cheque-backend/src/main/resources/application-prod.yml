@@ -38,6 +38,13 @@ spring:
   flyway:
     enabled: false
 
+# API docs are not exposed in production
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
 server:
   error:
     include-message: never

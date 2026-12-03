@@ -1,6 +1,7 @@
 package com.raincheque.exception;
 
 import com.raincheque.dto.ErrorResponse;
+import com.raincheque.location.InvalidLocationQueryException;
 import com.raincheque.payment.InvalidPaymentException;
 import com.raincheque.payment.PaymentException;
 import com.raincheque.payment.ProviderUnavailableException;
@@ -14,6 +15,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.Instant;
 import java.util.Arrays;
@@ -107,6 +109,38 @@ public class GlobalExceptionHandler {
             status.getReasonPhrase(),
             "Validation failed",
             fieldErrors
+        );
+        return ResponseEntity.status(status).body(response);
+    }
+
+    @ExceptionHandler(InvalidLocationQueryException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidLocationQuery(InvalidLocationQueryException ex) {
+        HttpStatus status = HttpStatus.BAD_REQUEST;
+        List<ErrorResponse.FieldError> fieldErrors = ex.getViolations().stream()
+            .map(v -> new ErrorResponse.FieldError(v.field(), v.reason()))
+            .toList();
+        ErrorResponse response = new ErrorResponse(
+            Instant.now().toString(),
+            status.value(),
+            status.getReasonPhrase(),
+            "Invalid location query",
+            fieldErrors
+        );
+        return ResponseEntity.status(status).body(response);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        HttpStatus status = HttpStatus.BAD_REQUEST;
+        String detail = java.time.OffsetDateTime.class.equals(ex.getRequiredType())
+            ? "must be an ISO-8601 date-time with a UTC offset, e.g. 2026-12-20T00:00:00Z or 2026-12-20T00:00:00+02:00"
+            : "has an invalid value or format";
+        ErrorResponse response = new ErrorResponse(
+            Instant.now().toString(),
+            status.value(),
+            status.getReasonPhrase(),
+            "Invalid request parameter",
+            List.of(new ErrorResponse.FieldError(ex.getName(), detail))
         );
         return ResponseEntity.status(status).body(response);
     }
