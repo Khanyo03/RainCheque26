@@ -10,6 +10,8 @@
     "test": "vitest --run"
   },
   "dependencies": {
+    "@googlemaps/markerclusterer": "^2.6.2",
+    "@vis.gl/react-google-maps": "^1.10.2",
     "@vitejs/plugin-react": "^4.7.0",
     "axios": "^1.18.0",
     "date-fns": "^2.30.0",

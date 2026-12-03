@@ -69,7 +69,8 @@ export const eventService = {
   getAllEvents: (params = {}) => api.get('/events', { params }),
   getEventById: (id) => api.get(`/events/${id}`),
   getUpcomingEvents: (limit = 6) => api.get(`/events/upcoming?limit=${limit}`),
-  searchEvents: (query) => api.get(`/events/search?q=${query}`)
+  searchEvents: (query) => api.get(`/events/search?q=${query}`),
+  getCategories: () => api.get('/events/categories')
 };
 
 // Admin Event endpoints
