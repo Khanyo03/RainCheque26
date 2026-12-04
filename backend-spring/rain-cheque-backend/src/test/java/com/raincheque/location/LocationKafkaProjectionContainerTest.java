@@ -51,6 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>Skipped when Docker is not available. Tests share one context, so each uses its own event IDs.
  */
 @Testcontainers(disabledWithoutDocker = true)
+@org.springframework.context.annotation.Import(LocationKafkaProjectionContainerTest.CapturingBroadcasterConfig.class)
 @AutoConfigureMockMvc
 @SpringBootTest(classes = RainChequeBackendApplication.class,
         properties = {
