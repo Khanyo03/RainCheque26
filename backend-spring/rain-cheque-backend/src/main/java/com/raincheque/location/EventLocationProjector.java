@@ -9,7 +9,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -28,17 +30,26 @@ public class EventLocationProjector {
     private final EventLocationRepository repository;
     private final EventLifecycleMessageValidator validator;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
     private final Counter appliedCounter;
     private final Counter ignoredCounter;
 
     @org.springframework.beans.factory.annotation.Autowired
     public EventLocationProjector(EventLocationRepository repository, EventLifecycleMessageValidator validator,
-                                  ObjectProvider<MeterRegistry> meterRegistry) {
-        this(repository, validator, Clock.systemUTC(), meterRegistry.getIfAvailable(SimpleMeterRegistry::new));
+                                  ObjectProvider<MeterRegistry> meterRegistry,
+                                  ApplicationEventPublisher eventPublisher) {
+        this(repository, validator, Clock.systemUTC(), meterRegistry.getIfAvailable(SimpleMeterRegistry::new),
+                eventPublisher);
     }
 
     EventLocationProjector(EventLocationRepository repository, EventLifecycleMessageValidator validator,
                            Clock clock, MeterRegistry meterRegistry) {
+        this(repository, validator, clock, meterRegistry, event -> { });
+    }
+
+    EventLocationProjector(EventLocationRepository repository, EventLifecycleMessageValidator validator,
+                           Clock clock, MeterRegistry meterRegistry, ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
         this.repository = repository;
         this.validator = validator;
         this.clock = clock;
@@ -53,7 +64,13 @@ public class EventLocationProjector {
      * Duplicate (equal version) and stale (lower version) messages do not throw: they return
      * {@link ProjectionOutcome#IGNORED_STALE_OR_DUPLICATE} so the consumer acknowledges and skips them
      * without retry or DLT. See {@link ProjectionOutcome} for the full version rules.
+     *
+     * <p>Runs in one transaction so the upsert commits when this method returns. When a message is
+     * applied, an {@link EventLocationChanged} event is published inside that transaction; transactional
+     * listeners run only after commit (and not on rollback). Publishing is best-effort: a failure is
+     * logged and never changes the outcome.
      */
+    @Transactional
     public ProjectionOutcome apply(EventLifecycleMessage message) {
         validator.validate(message);
         EventLocation loc = toLocation(message);
@@ -61,12 +78,23 @@ public class EventLocationProjector {
             appliedCounter.increment();
             log.info("Projected event {} version {} type {} status {}",
                     loc.eventId(), loc.eventVersion(), message.eventType(), loc.status());
+            publishChange(message, loc);
             return ProjectionOutcome.APPLIED;
         }
         ignoredCounter.increment();
         log.debug("Ignored duplicate/stale event {} version {} type {} (stored version is equal or higher)",
                 loc.eventId(), loc.eventVersion(), message.eventType());
         return ProjectionOutcome.IGNORED_STALE_OR_DUPLICATE;
+    }
+
+    private void publishChange(EventLifecycleMessage message, EventLocation loc) {
+        try {
+            eventPublisher.publishEvent(new EventLocationChanged(loc.eventId(), loc.eventVersion(),
+                    message.eventType(), loc.status(), message.occurredAt()));
+        } catch (RuntimeException e) {
+            log.warn("Could not publish change event for event {} version {}: {}",
+                    loc.eventId(), loc.eventVersion(), e.toString());
+        }
     }
 
     EventLocation toLocation(EventLifecycleMessage message) {

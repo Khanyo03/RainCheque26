@@ -52,6 +52,14 @@ raincheque:
     max-limit: 200
     max-bounds-span-degrees: 5.0
 
+  realtime:
+    enabled: ${RAINCHEQUE_REALTIME_ENABLED:false}
+    endpoint: /ws
+    topic: /topic/discovery/events
+    # Reuses the REST CORS origins (app.cors.allowed-origins below).
+    allowed-origins: ${app.cors.allowed-origins}
+    heartbeat-ms: 10000
+
 springdoc:
   api-docs:
     path: /v3/api-docs

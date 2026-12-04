@@ -82,6 +82,72 @@ describe('useDiscoverySnapshot', () => {
     expect(result.current.error).toMatchObject({ kind: 'server', message: 'boom' });
   });
 
+  it('applyToItems changes the shown items and truncated flag', async () => {
+    searchEventsInBounds.mockResolvedValue({ items: [{ id: 1 }], truncated: false, limit: 2 });
+    const { result } = renderHook(() => useDiscoverySnapshot());
+    await act(async () => { await result.current.requestSnapshot(bounds, {}); });
+
+    let seen;
+    act(() => {
+      result.current.applyToItems((snap) => { seen = snap; return { items: [...snap.items, { id: 2 }] }; });
+    });
+    expect(seen).toMatchObject({ items: [{ id: 1 }], limit: 2, truncated: false, status: 'success' });
+    expect(result.current.items).toEqual([{ id: 1 }, { id: 2 }]);
+
+    // Two updates in one tick: the second sees the first one's result.
+    act(() => {
+      result.current.applyToItems((snap) => ({ items: snap.items.filter((i) => i.id !== 1) }));
+      result.current.applyToItems((snap) => ({ items: snap.items, truncated: snap.items.length === 1 }));
+    });
+    expect(result.current.items).toEqual([{ id: 2 }]);
+    expect(result.current.truncated).toBe(true);
+  });
+
+  it('applyToItems keeps the same state when the function returns null or the same items', async () => {
+    searchEventsInBounds.mockResolvedValue({ items: [{ id: 1 }] });
+    const { result } = renderHook(() => useDiscoverySnapshot());
+    await act(async () => { await result.current.requestSnapshot(bounds, {}); });
+    const before = result.current.items;
+    let changed;
+    act(() => { changed = result.current.applyToItems(() => null); });
+    expect(changed).toBe(false);
+    act(() => { changed = result.current.applyToItems((snap) => ({ items: snap.items })); });
+    expect(changed).toBe(false);
+    expect(result.current.items).toBe(before);
+  });
+
+  it('applyToItems does nothing before a snapshot or while zoomed out', async () => {
+    const fn = vi.fn(() => ({ items: [{ id: 9 }] }));
+    const { result } = renderHook(() => useDiscoverySnapshot({ maxBoundsSpanDegrees: 5 }));
+    act(() => { result.current.applyToItems(fn); });
+    await act(async () => { await result.current.requestSnapshot({ north: 10, south: 0, east: 3, west: 0 }, {}); });
+    act(() => { result.current.applyToItems(fn); });
+    expect(fn).not.toHaveBeenCalled();
+    expect(result.current.items).toEqual([]);
+  });
+
+  it('a snapshot that lands after a live change replaces the items and calls onSnapshot', async () => {
+    searchEventsInBounds.mockResolvedValueOnce({ items: [{ id: 1, version: 1 }] });
+    const pending = deferred();
+    searchEventsInBounds.mockReturnValueOnce(pending.promise);
+    const onSnapshot = vi.fn();
+    const { result } = renderHook(() => useDiscoverySnapshot({ onSnapshot }));
+    await act(async () => { await result.current.requestSnapshot(bounds, {}); });
+    expect(onSnapshot).toHaveBeenLastCalledWith([{ id: 1, version: 1 }], { items: [{ id: 1, version: 1 }] });
+
+    let p;
+    act(() => { p = result.current.requestSnapshot(bounds, {}); });
+    expect(result.current.status).toBe('loading');
+    // Applied while the request is in flight.
+    act(() => { result.current.applyToItems((snap) => ({ items: [...snap.items, { id: 2, version: 1 }] })); });
+    expect(result.current.items).toEqual([{ id: 1, version: 1 }, { id: 2, version: 1 }]);
+
+    await act(async () => { pending.resolve({ items: [{ id: 3, version: 4 }] }); await p; });
+    expect(result.current.items).toEqual([{ id: 3, version: 4 }]);
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+    expect(onSnapshot).toHaveBeenLastCalledWith([{ id: 3, version: 4 }], { items: [{ id: 3, version: 4 }] });
+  });
+
   it('skips the call and sets zoomInRequired when bounds are too wide', async () => {
     const { result } = renderHook(() => useDiscoverySnapshot({ maxBoundsSpanDegrees: 5 }));
     await act(async () => { await result.current.requestSnapshot({ north: 10, south: 0, east: 3, west: 0 }, {}); });

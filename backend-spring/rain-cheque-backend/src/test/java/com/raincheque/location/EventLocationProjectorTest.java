@@ -155,6 +155,43 @@ class EventLocationProjectorTest {
         });
     }
 
+    private EventLocationProjector withPublisher(org.springframework.context.ApplicationEventPublisher publisher) {
+        return new EventLocationProjector(repo, new EventLifecycleMessageValidator(),
+                Clock.fixed(NOW, ZoneOffset.UTC), meters, publisher);
+    }
+
+    @Test
+    void appliedMessagePublishesExactlyOneChangeEvent() {
+        org.springframework.context.ApplicationEventPublisher publisher =
+                mock(org.springframework.context.ApplicationEventPublisher.class);
+        when(repo.upsert(any())).thenReturn(1);
+        withPublisher(publisher).apply(msg(EventLifecycleType.EVENT_CANCELLED, 7, "PUBLISHED", 1.0, 1.0, START));
+        ArgumentCaptor<Object> c = ArgumentCaptor.forClass(Object.class);
+        verify(publisher, times(1)).publishEvent(c.capture());
+        assertThat(c.getValue()).isEqualTo(new EventLocationChanged(
+                42L, 7, EventLifecycleType.EVENT_CANCELLED, "CANCELLED", NOW));
+    }
+
+    @Test
+    void ignoredMessagePublishesNothing() {
+        org.springframework.context.ApplicationEventPublisher publisher =
+                mock(org.springframework.context.ApplicationEventPublisher.class);
+        when(repo.upsert(any())).thenReturn(0);
+        withPublisher(publisher).apply(msg(EventLifecycleType.EVENT_UPDATED, 1, "PUBLISHED", 1.0, 1.0, START));
+        verify(publisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void publishFailureDoesNotChangeOutcome() {
+        org.springframework.context.ApplicationEventPublisher publisher =
+                mock(org.springframework.context.ApplicationEventPublisher.class);
+        org.mockito.Mockito.doThrow(new IllegalStateException("boom")).when(publisher).publishEvent(any(Object.class));
+        when(repo.upsert(any())).thenReturn(1);
+        assertThat(withPublisher(publisher)
+                .apply(msg(EventLifecycleType.EVENT_PUBLISHED, 1, "PUBLISHED", 1.0, 1.0, START)))
+                .isEqualTo(ProjectionOutcome.APPLIED);
+    }
+
     @Test
     void invalidMessageIsRejectedWithoutTouchingRepository() {
         EventLifecycleMessage bad = msg(EventLifecycleType.EVENT_PUBLISHED, 1, " ", 1.0, 1.0, START);

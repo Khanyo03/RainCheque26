@@ -48,6 +48,8 @@ raincheque:
     enabled: ${RAINCHEQUE_KAFKA_ENABLED:true}
   location:
     enabled: ${RAINCHEQUE_LOCATION_ENABLED:true}
+  realtime:
+    enabled: ${RAINCHEQUE_REALTIME_ENABLED:true}
 
 payment:
   default-provider: PAYSTACK

@@ -14,5 +14,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.js'],
+    // Tests never open real sockets, even if a local .env enables realtime.
+    env: { VITE_REALTIME_ENABLED: 'false' },
   }
 })
