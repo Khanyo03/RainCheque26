@@ -59,7 +59,7 @@ Ticket emails currently target `localhost:25`. Production needs a real SMTP prov
 The production frontend image must be built with `VITE_API_BASE_URL=https://<your-domain>.co.za/api/v1`.
 
 #### Frontend build args (Docker / Render)
-Vite inlines `VITE_*` values at build time, so they must be supplied when the image is built, not at runtime. `frontend/RAIN-CHEQUE/Dockerfile` accepts these build args: `VITE_API_BASE_URL`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID`, `VITE_MAP_DEFAULT_LAT`, `VITE_MAP_DEFAULT_LNG`, `VITE_MAP_DEFAULT_ZOOM`, `VITE_PLACES_ENABLED`. On Render, set them as environment variables on the Docker service (Render passes them to the build as build args). Unset values fall back to defaults. Without a maps key the discovery page shows "Maps key not configured".
+Vite inlines `VITE_*` values at build time, so they must be supplied when the image is built, not at runtime. `frontend/RAIN-CHEQUE/Dockerfile` accepts these build args: `VITE_API_BASE_URL`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID`, `VITE_MAP_DEFAULT_LAT`, `VITE_MAP_DEFAULT_LNG`, `VITE_MAP_DEFAULT_ZOOM`, `VITE_PLACES_ENABLED`, `VITE_REALTIME_ENABLED`, `VITE_REALTIME_URL`. On Render, set them as environment variables on the Docker service (Render passes them to the build as build args). Unset values fall back to defaults. Without a maps key the discovery page shows "Maps key not configured".
 
 The Maps key is a public browser key. Restrict it by HTTP referrer (including the deployed origin) and to the Maps JavaScript API (plus Places API (New) if `VITE_PLACES_ENABLED=true`). Use a real Map ID in production instead of the `DEMO_MAP_ID` fallback.
 
