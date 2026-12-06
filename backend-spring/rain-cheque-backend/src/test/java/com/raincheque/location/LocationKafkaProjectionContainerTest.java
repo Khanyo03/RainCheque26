@@ -51,11 +51,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>Skipped when Docker is not available. Tests share one context, so each uses its own event IDs.
  */
 @Testcontainers(disabledWithoutDocker = true)
+@org.springframework.context.annotation.Import(LocationKafkaProjectionContainerTest.CapturingBroadcasterConfig.class)
 @AutoConfigureMockMvc
 @SpringBootTest(classes = RainChequeBackendApplication.class,
         properties = {
                 "raincheque.location.enabled=true",
                 "raincheque.kafka.enabled=true",
+                "raincheque.realtime.enabled=true",
                 "raincheque.location.backfill-on-startup=false",
                 "spring.flyway.enabled=true",
                 "spring.flyway.locations=classpath:db/migration/postgresql",
@@ -86,8 +88,103 @@ class LocationKafkaProjectionContainerTest {
     @ServiceConnection
     static final KafkaContainer KAFKA = LocationTestContainers.kafka();
 
+    /**
+     * Captures broadcasts. realtime.enabled=true also registers StompRealtimeBroadcaster, so this
+     * bean is @Primary to be the one injected into RealtimeUpdateListener. The STOMP path itself is
+     * covered by RealtimeWebSocketIntegrationTest.
+     */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class CapturingBroadcasterConfig {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        CapturingBroadcaster capturingBroadcaster() {
+            return new CapturingBroadcaster();
+        }
+    }
+
+    static class CapturingBroadcaster implements com.raincheque.realtime.RealtimeBroadcaster {
+        final java.util.concurrent.CopyOnWriteArrayList<com.raincheque.realtime.DiscoveryEventUpdate> updates =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override
+        public void broadcast(com.raincheque.realtime.DiscoveryEventUpdate update) {
+            updates.add(update);
+        }
+
+        List<com.raincheque.realtime.DiscoveryEventUpdate> forEvent(long id) {
+            return updates.stream().filter(u -> u.eventId() == id).toList();
+        }
+    }
+
     @MockitoBean
     private JavaMailSender javaMailSender;
+
+    @Autowired private CapturingBroadcaster broadcaster;
+
+    @Test
+    void appliedMessagesAreBroadcastAfterCommitAndStaleOnesAreNot() throws Exception {
+        long id = 9_000_006L;
+        double ignoredBefore = counter("ignored").count();
+
+        send(message(id, 2, EventLifecycleType.EVENT_PUBLISHED, "Live marker", "PUBLISHED"));
+        await().atMost(TIMEOUT).until(() -> broadcaster.forEvent(id).size() == 1);
+        var upsert = broadcaster.forEvent(id).get(0);
+        assertThat(upsert.type()).isEqualTo(com.raincheque.realtime.DiscoveryUpdateType.EVENT_UPSERTED);
+        assertThat(upsert.version()).isEqualTo(2);
+        assertThat(upsert.summary()).isNotNull();
+        assertThat(upsert.summary().title()).isEqualTo("Live marker");
+
+        // Stale message: projector ignores it, so nothing is broadcast.
+        send(message(id, 1, EventLifecycleType.EVENT_UPDATED, "Old", "PUBLISHED"));
+        await().atMost(TIMEOUT).untilAsserted(() ->
+                assertThat(counter("ignored").count()).isGreaterThan(ignoredBefore));
+        assertThat(broadcaster.forEvent(id)).hasSize(1);
+
+        send(message(id, 3, EventLifecycleType.EVENT_CANCELLED, "Live marker", "CANCELLED"));
+        await().atMost(TIMEOUT).until(() -> broadcaster.forEvent(id).size() == 2);
+        var removed = broadcaster.forEvent(id).get(1);
+        assertThat(removed.type()).isEqualTo(com.raincheque.realtime.DiscoveryUpdateType.EVENT_REMOVED);
+        assertThat(removed.version()).isEqualTo(3);
+        assertThat(removed.summary()).isNull();
+    }
+
+    @Test
+    void updatedMessageIsBroadcastAsSecondUpsertWithNewData() throws Exception {
+        long id = 9_000_007L;
+
+        send(message(id, 1, EventLifecycleType.EVENT_PUBLISHED, "Before update", "PUBLISHED"));
+        await().atMost(TIMEOUT).until(() -> broadcaster.forEvent(id).size() == 1);
+
+        send(message(id, 2, EventLifecycleType.EVENT_UPDATED, "After update", "PUBLISHED"));
+        await().atMost(TIMEOUT).until(() -> broadcaster.forEvent(id).size() == 2);
+
+        var updates = broadcaster.forEvent(id);
+        assertThat(updates).extracting(com.raincheque.realtime.DiscoveryEventUpdate::type)
+                .containsOnly(com.raincheque.realtime.DiscoveryUpdateType.EVENT_UPSERTED);
+        assertThat(updates).extracting(com.raincheque.realtime.DiscoveryEventUpdate::version)
+                .containsExactly(1L, 2L);
+        assertThat(updates.get(0).summary().title()).isEqualTo("Before update");
+        assertThat(updates.get(1).summary().title()).isEqualTo("After update");
+        assertThat(repository.findById(id).orElseThrow().title()).isEqualTo("After update");
+    }
+
+    @Test
+    void duplicateRedeliveryIsProjectedAndBroadcastOnce() throws Exception {
+        long id = 9_000_008L;
+        EventLifecycleMessage published = message(id, 1, EventLifecycleType.EVENT_PUBLISHED, "Once", "PUBLISHED");
+
+        // Same message (same messageId and version) delivered twice, as after a consumer rebalance.
+        send(published);
+        send(published);
+        // Same key, so the follow-up lands on the same partition and is consumed after both copies.
+        // Once its broadcast arrives, the duplicate has definitely been processed.
+        send(message(id, 2, EventLifecycleType.EVENT_UPDATED, "Follow-up", "PUBLISHED"));
+        await().atMost(TIMEOUT).until(() -> broadcaster.forEvent(id).stream().anyMatch(u -> u.version() == 2));
+
+        assertThat(broadcaster.forEvent(id)).extracting(com.raincheque.realtime.DiscoveryEventUpdate::version)
+                .containsExactly(1L, 2L);
+        assertThat(repository.findById(id).orElseThrow().eventVersion()).isEqualTo(2);
+    }
 
     @Autowired private MockMvc mockMvc;
     @Autowired private KafkaTemplate<String, String> kafkaTemplate;

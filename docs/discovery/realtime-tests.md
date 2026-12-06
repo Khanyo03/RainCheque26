@@ -1,0 +1,40 @@
+# Real-time test coverage map (Phase 5)
+
+Case × layer matrix for live updates (FR-6, FR-8, AC 7 to 10). Backend root:
+`backend-spring/rain-cheque-backend/src/test/java/com/raincheque/`. Frontend root:
+`frontend/RAIN-CHEQUE/src/`.
+
+**CI only** marks Testcontainers tests (`@Testcontainers(disabledWithoutDocker = true)`). They are
+skipped without Docker, so a local run without Docker does not exercise them.
+
+## Backend
+
+| Case | Projection (`location/`) | Realtime event + listener (`location/`, `realtime/`) | STOMP delivery (`realtime/`) | Kafka → projection → broadcast (CI only) |
+|------|--------------------------|------------------------------------------------------|------------------------------|-------------------------------------------|
+| Publish | `EventLocationProjectorTest.publishedMapsAllFieldsAndKeepsUtcInstants`, `firstSeenEventIsAppliedWhateverItsVersion`; `JdbcEventLocationRepositoryContainerTest.upsertAppliesOnlyStrictlyHigherVersions` (CI only) | `EventLocationProjectorTest.appliedMessagePublishesExactlyOneChangeEvent`; `RealtimeUpdateListenerTest.publishedWithSummaryBroadcastsUpsert`; `DiscoveryEventUpdateTest.mapsLifecycleToUpdateType`; `RealtimeAfterCommitTest.listenerRunsAfterCommitAndNotOnRollback` (broadcast only after commit) | `StompRealtimeBroadcasterTest.sendsTheSameUpdateToTheConfiguredTopicAndCountsIt`; `RealtimeWebSocketIntegrationTest.connectsWithoutJwtSubscribesAndReceivesJson`, `stompBroadcasterIsTheOnlyBroadcasterAndDeliversRemoveAndUpsert` | `LocationKafkaProjectionContainerTest.publishedMessageIsProjected`, `appliedMessagesAreBroadcastAfterCommitAndStaleOnesAreNot` |
+| Update | `JdbcEventLocationRepositoryContainerTest.upsertAppliesOnlyStrictlyHigherVersions` (v3 replaces fields, CI only); `EventLocationProjectorTest.updatedWithNonPublishedStatusIsStoredWithThatStatus` | `DiscoveryEventUpdateTest.mapsLifecycleToUpdateType` (UPDATED + PUBLISHED → UPSERTED; DRAFT/COMPLETED → REMOVED); `RealtimeUpdateListenerTest.publishedButRowNoLongerPublicBroadcastsRemoved`, `draftStatusBroadcastsRemovedWithoutLookup` | Same as publish (an update is an `EVENT_UPSERTED`) | `LocationKafkaProjectionContainerTest.updatedMessageIsBroadcastAsSecondUpsertWithNewData` |
+| Cancellation | `EventLocationProjectorTest.cancelledIsStoredAsCancelledNotDeleted`; `JdbcEventLocationRepositoryContainerTest.cancelMarkerRejectsOlderUpdate` (CI only) | `RealtimeUpdateListenerTest.cancelledBroadcastsRemovedWithoutLookup`; `EventLocationProjectorTest.appliedMessagePublishesExactlyOneChangeEvent` (CANCELLED) | `RealtimeWebSocketIntegrationTest.stompBroadcasterIsTheOnlyBroadcasterAndDeliversRemoveAndUpsert`; `DiscoveryEventUpdateTest.removeJsonHasNullSummaryButKeepsKey` | `LocationKafkaProjectionContainerTest.appliedMessagesAreBroadcastAfterCommitAndStaleOnesAreNot`, `olderVersionIsIgnoredAndCancelRemovesFromSearch`, `projectedEventIsServedByDiscoveryEndpointsAndCancelledEventDisappears` |
+| Duplicate | `EventLocationProjectorTest.duplicateRedeliveryIsIgnoredWithoutException`, `staleOrDuplicateReportsNotApplied`; `JdbcEventLocationRepositoryTest.upsertSqlUpdatesOnlyWhenIncomingVersionIsStrictlyHigher`; `JdbcEventLocationRepositoryContainerTest.upsertAppliesOnlyStrictlyHigherVersions` (CI only) | `EventLocationProjectorTest.ignoredMessagePublishesNothing` | n/a (nothing reaches the broadcaster) | `LocationKafkaProjectionContainerTest.duplicateRedeliveryIsProjectedAndBroadcastOnce` |
+| Stale / out of order | `EventLocationProjectorTest.olderVersionAfterNewerIsIgnored`, `olderUpdateAfterCancellationIsIgnored`; `JdbcEventLocationRepositoryContainerTest.cancelMarkerRejectsOlderUpdate` (CI only) | `EventLocationProjectorTest.ignoredMessagePublishesNothing` | n/a | `LocationKafkaProjectionContainerTest.appliedMessagesAreBroadcastAfterCommitAndStaleOnesAreNot`, `olderVersionIsIgnoredAndCancelRemovesFromSearch` |
+| Disconnect | n/a | Broadcast failures never fail the consumer: `RealtimeUpdateListenerTest.broadcasterFailureIsSwallowed`, `lookupFailureIsSwallowed`; `EventLocationProjectorTest.publishFailureDoesNotChangeOutcome` | `StompRealtimeBroadcasterTest.sendFailureIsSwallowedAndCounted`, `unexpectedRuntimeExceptionIsAlsoSwallowed` | n/a |
+| Reconnect | n/a | n/a | Each connect is a fresh STOMP session with no replay: `RealtimeWebSocketIntegrationTest.connectsWithoutJwtSubscribesAndReceivesJson`. Recovery is the REST snapshot (see frontend) | n/a |
+
+Backend disconnect and reconnect have little to test: the broker keeps no per-client state and
+does not replay. The client refetches the REST snapshot on reconnect (FR-6).
+
+## Frontend
+
+| Case | Client / hook (`services/realtimeClient.test.js`, `hooks/useDiscoveryLiveUpdates.test.js`) | Reconcile (`utils/liveReconcile.test.js`) | Page (`pages/EventDiscoveryPage.*.test.jsx`) |
+|------|---------------------------------------------------------------------------------------------|-------------------------------------------|----------------------------------------------|
+| Publish | client "passes parsed messages to onUpdate and ignores malformed ones"; hook "calls the latest onUpdate without recreating the client" | "adds an unknown event inside the bounds", "ignores an unknown event outside the bounds", "ignores an unknown event that fails the filters", "refuses an add over the limit" | `.reconcile` "shows a newly published event inside the map area (AC 7)", "ignores a published event outside the map area" |
+| Update | (same parse path as publish) | "updates a shown event in place", "replaces the item data and keeps its position", "removes a shown event that moved outside", "removes a shown event that no longer matches the filters" | `.reconcile` "updates the marker and the open card (AC 8)" |
+| Cancellation | `parseDiscoveryUpdate` "parses upserts and removals", "drops a summary sent with a removal" | "removes at an equal version (REMOVED wins)", "removes at a newer version", "records an unknown removal without changing items" | `.reconcile` "removes a cancelled event and closes its card (AC 9)" |
+| Duplicate | n/a | "ignores a duplicate upsert"; randomized order-independence test (includes duplicate deliveries) | `.reconcile` "ignores stale and duplicate messages" |
+| Stale / out of order | n/a | "ignores a stale upsert", "ignores a stale removal", "does not resurrect a removed event ...", "records the version of an unknown removal ...", randomized order-independence test (300 trials, fixed seed) | `.reconcile` "ignores stale and duplicate messages", "does not bring back a removed event with a late upsert"; `.reconnect` "keeps the version map across a reconnect, so a removed event cannot come back" |
+| Disconnect | client "reports disconnected on close and connected again on reconnect", "reports error on a STOMP ERROR frame and keeps it through the following close", "reports error when the handshake fails"; hook "starts on mount, follows status, and stops on unmount" | n/a | `.live` "shows "Live" when connected and "Live updates paused" when disconnected or in error"; `.reconnect` "keeps loading events over HTTP when the map moves while the socket is down (FR-8)" |
+| Reconnect | client "reports disconnected on close and connected again on reconnect" (subscribes again per session); hook "calls onReconnect on later connects only, using the latest callback" | `mergeSnapshotVersions` "keeps the higher version per id ..." | `.reconnect` "does not refetch on the first connect", "refetches the same bounds with the current filters on reconnect ...", "recovers a missed removal and a missed publish from the reconnect snapshot (AC 10)", "cancels a pending debounced bounds request ...", "shows the error panel with Retry when the reconnect refetch fails", "does not call the service when reconnecting before the map has bounds", "... with an invalid date range" |
+
+## Manual / Phase 7 E2E
+
+- A real browser losing and regaining the network (stompjs backoff timing against a live broker).
+- Organiser publishes, edits and cancels an event while a second browser watches the map.

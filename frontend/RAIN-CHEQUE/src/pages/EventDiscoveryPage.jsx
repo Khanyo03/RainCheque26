@@ -14,13 +14,73 @@ import useDiscoverySnapshot from '../hooks/useDiscoverySnapshot';
 import DiscoveryFilters from '../components/discovery/DiscoveryFilters';
 import { eventService } from '../services/api';
 import { EMPTY_FILTERS, describeFilters, isInvalidRange, toQueryFilters } from '../utils/discoveryFilters';
+import defaultRealtimeConfig from '../config/realtimeConfig';
+import useDiscoveryLiveUpdates from '../hooks/useDiscoveryLiveUpdates';
+import LiveStatusIndicator from '../components/discovery/LiveStatusIndicator';
+import { applyLiveUpdate, mergeSnapshotVersions } from '../utils/liveReconcile';
 
-// `mapsConfig` is injectable so tests don't need to stub import.meta.env.
-const EventDiscoveryPage = ({ mapsConfig = defaultMapsConfig, onBoundsChanged }) => {
+// `mapsConfig` and `realtimeConfig` are injectable so tests don't need to stub import.meta.env.
+const EventDiscoveryPage = ({ mapsConfig = defaultMapsConfig, realtimeConfig = defaultRealtimeConfig, onBoundsChanged }) => {
   const { isMapsConfigured, maxBoundsSpanDegrees } = mapsConfig;
-  const { status, items, truncated, limit, error, requestSnapshot } = useDiscoverySnapshot({
+  // id -> highest version seen (snapshots and live messages, removals included).
+  // Refreshed from every accepted snapshot response.
+  const versionsRef = React.useRef(new Map());
+  const { status, items, truncated, limit, error, requestSnapshot, applyToItems } = useDiscoverySnapshot({
     maxBoundsSpanDegrees,
+    onSnapshot: (snapshotItems) => {
+      versionsRef.current = mergeSnapshotVersions(versionsRef.current, snapshotItems);
+    },
   });
+
+  // The last bounds + filters actually sent; used to skip duplicate requests,
+  // to detect the first load, and to match live updates against what is shown.
+  const lastRequestedRef = React.useRef(null);
+
+  // Live updates (read-only STOMP feed). Only connects when the map can be
+  // shown; the map works from HTTP snapshots whatever the socket status is.
+  // Updates are matched against the bounds + filters of the last request (what
+  // the shown items reflect), not a pending debounced viewport.
+  const handleLiveUpdate = (update) => {
+    const last = lastRequestedRef.current;
+    applyToItems((snapshot) => {
+      const result = applyLiveUpdate(snapshot.items, update, {
+        bounds: last?.bounds ?? null,
+        filters: last?.query ?? {},
+        versions: versionsRef.current,
+        limit: snapshot.limit,
+      });
+      versionsRef.current = result.versions;
+      if (import.meta.env.DEV) console.debug('[discovery] live update', result.reason, update);
+      if (!result.changed && !result.truncated) return null;
+      return { items: result.items, truncated: snapshot.truncated || result.truncated };
+    });
+  };
+  // Messages sent while the socket was down are lost (the server keeps no
+  // history), so a reconnect refetches the snapshot for the current viewport
+  // and filters. The first connect does not: the first map idle already
+  // requested one. The version map is kept: snapshot versions merge in with
+  // the higher value winning, and server versions never decrease, so nothing
+  // goes backwards. Resetting it would also drop the versions of removed
+  // events, letting a late older upsert bring one back.
+  // `reconnectRefreshed` drives a short "Map refreshed" note on the indicator.
+  const [reconnectRefreshed, setReconnectRefreshed] = React.useState(false);
+  const handleReconnect = () => {
+    if (refetchCurrent()) setReconnectRefreshed(true);
+  };
+  const { status: liveStatus } = useDiscoveryLiveUpdates({
+    enabled: Boolean(isMapsConfigured && realtimeConfig.enabled),
+    url: realtimeConfig.url,
+    reconnectDelayMs: realtimeConfig.reconnectDelayMs,
+    maxReconnectDelayMs: realtimeConfig.maxReconnectDelayMs,
+    heartbeatMs: realtimeConfig.heartbeatMs,
+    onUpdate: handleLiveUpdate,
+    onReconnect: handleReconnect,
+  });
+
+  // The note belongs to one connection; drop it when the socket goes down.
+  React.useEffect(() => {
+    if (liveStatus !== 'connected') setReconnectRefreshed(false);
+  }, [liveStatus]);
 
   // The info-window task will render a card for the selected event.
   const [selectedId, setSelectedId] = React.useState(null);
@@ -71,15 +131,14 @@ const EventDiscoveryPage = ({ mapsConfig = defaultMapsConfig, onBoundsChanged })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The last bounds + filters actually sent; used to skip duplicate requests
-  // and to detect the first load.
-  const lastRequestedRef = React.useRef(null);
-
+  // Sends a snapshot request without the duplicate check. Returns false when
+  // nothing was sent (no bounds yet, or an invalid date range).
   const runSnapshot = (bounds, nextFilters) => {
-    if (!bounds || isInvalidRange(nextFilters)) return;
+    if (!bounds || isInvalidRange(nextFilters)) return false;
     const query = toQueryFilters(nextFilters);
-    lastRequestedRef.current = { bounds, filtersKey: JSON.stringify(query) };
+    lastRequestedRef.current = { bounds, query, filtersKey: JSON.stringify(query) };
     requestSnapshot(bounds, query);
+    return true;
   };
 
   // Debounced path: skip when bounds and filters match the last request.
@@ -123,6 +182,16 @@ const EventDiscoveryPage = ({ mapsConfig = defaultMapsConfig, onBoundsChanged })
 
   // Re-request with the last known bounds and the current filters.
   const retry = () => runSnapshot(boundsRef.current, filtersRef.current);
+
+  // Forced refetch for a socket reconnect: same data source as a filter
+  // change. It drops any pending debounced bounds request and bypasses the
+  // duplicate-bounds skip (the bounds may be unchanged while the data is not).
+  // boundsRef holds the latest viewport: the last requested bounds, or newer
+  // ones whose debounced request is being cancelled here.
+  const refetchCurrent = () => {
+    cancelDebounced();
+    return runSnapshot(boundsRef.current, filtersRef.current);
+  };
 
   const invalidRange = isInvalidRange(filters);
   const filterLabel = describeFilters(filters);
@@ -192,6 +261,11 @@ const EventDiscoveryPage = ({ mapsConfig = defaultMapsConfig, onBoundsChanged })
               </>
             )}
           </div>
+          {isMapsConfigured && (
+            <div className="mt-3">
+              <LiveStatusIndicator status={liveStatus} refreshed={reconnectRefreshed && status === 'success'} />
+            </div>
+          )}
         </aside>
 
         {/* Map area */}

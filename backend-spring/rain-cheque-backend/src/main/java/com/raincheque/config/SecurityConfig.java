@@ -58,6 +58,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/events/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/discovery/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                // Public read-only realtime endpoints (native /ws and SockJS /ws-sockjs). Origin is checked by
+                // the WebSocket handshake, not Spring Security CORS. No handler exists unless realtime is enabled.
+                .requestMatchers("/ws", "/ws/**", "/ws-sockjs", "/ws-sockjs/**").permitAll()
                 .requestMatchers("/uploads/**").permitAll()
                 .requestMatchers("/actuator/health/**").permitAll()
                 .requestMatchers("/api/v1/payments/webhook/**").permitAll()
