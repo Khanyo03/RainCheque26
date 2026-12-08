@@ -4,6 +4,7 @@ import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.DescribeClusterOptions;
 import org.apache.kafka.clients.admin.DescribeClusterResult;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.actuate.health.AbstractHealthIndicator;
 import org.springframework.boot.actuate.health.Health;
@@ -26,6 +27,8 @@ public class KafkaHealthIndicator extends AbstractHealthIndicator {
     private final Supplier<Admin> adminFactory;
     private final Duration timeout;
 
+    // Two constructors: without @Autowired Spring looks for a no-arg constructor and fails at startup.
+    @Autowired
     public KafkaHealthIndicator(KafkaAdmin kafkaAdmin,
                                 @Value("${raincheque.kafka.health.timeout-ms:3000}") long timeoutMs) {
         this(() -> AdminClient.create(kafkaAdmin.getConfigurationProperties()), Duration.ofMillis(timeoutMs));

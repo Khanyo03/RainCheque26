@@ -16,13 +16,14 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 /**
  * Runs JdbcEventLocationRepository against real PostgreSQL 17 + PostGIS 3.5 with the Flyway migrations.
- * Covers what the SQL-shape unit tests cannot: Flyway V1-V4 on a fresh database, the version guard,
+ * Covers what the SQL-shape unit tests cannot: all Flyway migrations on a fresh database, the version guard,
  * PostGIS distance/envelope behaviour, and binding null Timestamp/VARCHAR parameters into the casts.
  *
  * <p>Skipped when Docker is not available. Each test runs in a rolled-back transaction (@JdbcTest).
@@ -80,10 +81,27 @@ class JdbcEventLocationRepositoryContainerTest {
     // ---------------------------------------------------------------- Flyway
 
     @Test
-    void flywayAppliesV1ToV4OnFreshPostgis() {
+    void flywayAppliesAllMigrationsOnFreshPostgis() throws Exception {
         List<String> versions = jdbcTemplate.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-        assertThat(versions).containsExactly("1", "2", "3", "4");
+        // Every V<n>__*.sql on the classpath, in version order, so a new migration does not break this test.
+        List<String> expected = java.util.Arrays.stream(
+                        new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+                                .getResources("classpath*:db/migration/postgresql/V*__*.sql"))
+                .map(r -> r.getFilename().substring(1, r.getFilename().indexOf("__")))
+                .distinct()
+                .sorted(java.util.Comparator.comparing(java.math.BigInteger::new))
+                .toList();
+        assertThat(expected).contains("1", "2", "3", "4", "5");
+        assertThat(versions).containsExactlyElementsOf(expected);
+
+        // V5: event_outbox.correlation_id VARCHAR(64), nullable (must match OutboxEvent for ddl-auto=validate).
+        Map<String, Object> column = jdbcTemplate.queryForMap(
+                "SELECT data_type, character_maximum_length, is_nullable FROM information_schema.columns "
+                        + "WHERE table_name = 'event_outbox' AND column_name = 'correlation_id'");
+        assertThat(column.get("data_type")).isEqualTo("character varying");
+        assertThat(((Number) column.get("character_maximum_length")).intValue()).isEqualTo(64);
+        assertThat(column.get("is_nullable")).isEqualTo("YES");
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM pg_extension WHERE extname = 'postgis'", Integer.class)).isEqualTo(1);
