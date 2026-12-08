@@ -6,14 +6,16 @@ The backend pushes public map changes to browsers so markers update without a pa
 
 | Item | Value |
 |---|---|
-| Endpoint (native WebSocket) | `/ws` |
-| Endpoint (SockJS fallback) | `/ws-sockjs` (the native path plus `-sockjs`) |
+| Endpoint (native WebSocket) | `/ws` (`raincheque.realtime.endpoint`) |
+| Endpoint (SockJS fallback) | `/ws-sockjs` (the native path plus `-sockjs`). **Off by default**; enable with `raincheque.realtime.sockjs-enabled=true` (env `RAINCHEQUE_REALTIME_SOCKJS_ENABLED`) |
 | Topic | `/topic/discovery/events` |
 | Broker | In-memory simple broker. One backend instance only (MVP). |
-| Authentication | None. The endpoints are public and read-only, like the public discovery REST API. `SecurityConfig` permits `/ws/**` and `/ws-sockjs/**`. |
-| Availability | Disabled unless `RAINCHEQUE_REALTIME_ENABLED=true`. When disabled there is no handler and the paths return 404. |
+| Authentication | None. The endpoints are public and read-only, like the public discovery REST API. `SecurityConfig` derives the permits from `raincheque.realtime.endpoint`: `GET <endpoint>` and `GET <endpoint>/**` (the handshake is a GET upgrade; other methods need a JWT). `<endpoint>-sockjs` and `<endpoint>-sockjs/**` are permitted for all methods only when SockJS is enabled, because its xhr transports use POST. |
+| Availability | Disabled unless `RAINCHEQUE_REALTIME_ENABLED=true`. The native permit is registered either way; when disabled there is no handler and the path returns 404. |
 
-Two endpoints exist because a SockJS endpoint does not accept plain WebSocket clients on its own path. Browsers using `@stomp/stompjs` connect to `ws://host/ws` (`brokerURL`); SockJS clients use `http://host/ws-sockjs`.
+The endpoint is validated at startup: it must start with `/`, consist only of literal segments (`[A-Za-z0-9._~-]`, no `*`, `{}`, empty segments or trailing `/`), and must not be `/api` or under `/api/`. An invalid value stops the application.
+
+The frontend uses native WebSocket only: `@stomp/stompjs` connects to `ws://host/ws` (`brokerURL`). The SockJS endpoint exists for other clients and stays off unless needed; a SockJS endpoint does not accept plain WebSocket clients on its own path, which is why it has a separate path.
 
 ### Read-only rules
 
@@ -170,3 +172,7 @@ The counters are registered in the application's `MeterRegistry`, or in a privat
 ### Size guard
 
 Before sending, the broadcaster serialises the update with the template's own message converter and logs a WARN if the payload is over 4 KB (`PAYLOAD_WARN_BYTES`). The upsert example above is about 350 bytes and the removal about 110. The guard is advisory: the message is still sent. It exists to catch a change that adds heavy fields (description, images) to `DiscoveryEventSummary`. The cost is one extra serialisation per update, which is small at the rate events change. If the size cannot be measured, the check is skipped.
+
+## Connection limit
+
+Each client IP may hold at most **5** concurrent WebSocket sessions (`raincheque.ratelimit.websocket.max-connections-per-ip`, env `RAINCHEQUE_RATELIMIT_WS_MAX_CONNECTIONS_PER_IP`). A handshake beyond the limit is refused with HTTP **429** and no upgrade. If concurrent handshakes race past the check, the extra session is closed with code 1008 (policy violation). A slot is freed when its session closes, normally or not. Clients should back off before reconnecting. The IP is resolved the same way as for the REST rate limit.

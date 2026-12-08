@@ -46,6 +46,11 @@ springdoc:
     enabled: false
 
 server:
+  # Render terminates TLS at a proxy. 'native' makes Tomcat's RemoteIpValve set getRemoteAddr() to the
+  # client IP from X-Forwarded-For, trusting the header only from internal proxy addresses
+  # (10/8, 172.16/12, 192.168/16, 127/8, ...). The rate limiters key on getRemoteAddr().
+  # Set SERVER_FORWARD_HEADERS_STRATEGY=none when the app is reachable without a proxy.
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:native}
   error:
     include-message: never
     include-binding-errors: never

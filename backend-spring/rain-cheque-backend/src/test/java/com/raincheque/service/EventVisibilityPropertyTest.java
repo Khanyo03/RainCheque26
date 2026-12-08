@@ -153,6 +153,42 @@ class EventVisibilityPropertyTest {
         assertThat(result.getContent()).isEmpty();
     }
 
+    /**
+     * Privacy review F-1: the public by-id lookup follows the same visibility rule as listings.
+     * Non-published events raise the same ResourceNotFoundException message as an unknown id.
+     */
+    @Property(tries = 100)
+    // Feature: event-management, Property 5: Event visibility matches PUBLISHED status
+    void publicLookupByIdOnlyReturnsPublished(@ForAll("eventSetsWithMixedStatuses") List<EventData> allEvents) {
+        EventData data = allEvents.get(0);
+        Event event = toEventEntity(data);
+        when(eventRepository.findById(data.id())).thenReturn(java.util.Optional.of(event));
+
+        if (data.status() == EventStatus.PUBLISHED) {
+            assertThat(eventService.getPublishedEventById(data.id()).getId()).isEqualTo(data.id());
+        } else {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> eventService.getPublishedEventById(data.id()))
+                    .isInstanceOf(com.raincheque.exception.ResourceNotFoundException.class)
+                    .hasMessage("Event not found with id: " + data.id());
+        }
+    }
+
+    /** Privacy review F-2: public keyword search always queries with the PUBLISHED status. */
+    @Property(tries = 50)
+    // Feature: event-management, Property 5: Event visibility matches PUBLISHED status
+    void publicSearchQueriesPublishedOnly(@ForAll("titlesForSearch") String keyword) {
+        when(eventRepository.searchEventsByStatus(eq(keyword), eq(EventStatus.PUBLISHED), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+        eventService.searchEvents(keyword, 0, 10);
+        verify(eventRepository).searchEventsByStatus(eq(keyword), eq(EventStatus.PUBLISHED), any(Pageable.class));
+        verify(eventRepository, never()).searchEvents(any(), any());
+    }
+
+    @Provide
+    Arbitrary<String> titlesForSearch() {
+        return titles();
+    }
+
     // --- Helper ---
 
     private Event toEventEntity(EventData data) {

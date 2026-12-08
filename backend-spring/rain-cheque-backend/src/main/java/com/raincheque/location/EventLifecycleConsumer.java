@@ -5,8 +5,15 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.raincheque.messaging.EventLifecycleMessage;
+import com.raincheque.messaging.OutboxRelay;
+import com.raincheque.observability.CorrelationIdFilter;
+import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.messaging.handler.annotation.Payload;
+
+import java.nio.charset.StandardCharsets;
 import org.springframework.stereotype.Component;
 
 /** Consumes lifecycle messages and applies them to the location projection. */
@@ -28,8 +35,23 @@ public class EventLifecycleConsumer {
 
     @KafkaListener(topics = "${raincheque.kafka.topic.lifecycle:raincheque.events.lifecycle.v1}",
             groupId = GROUP_ID)
+    public void onMessage(@Payload String value,
+                          @Header(name = OutboxRelay.CORRELATION_HEADER, required = false) byte[] correlationHeader) {
+        String correlationId = correlationHeader == null ? null
+                : CorrelationIdFilter.sanitize(new String(correlationHeader, StandardCharsets.UTF_8));
+        if (correlationId != null) {
+            MDC.put(CorrelationIdFilter.MDC_KEY, correlationId);
+        }
+        try {
+            projector.apply(parse(value));
+        } finally {
+            MDC.remove(CorrelationIdFilter.MDC_KEY);
+        }
+    }
+
+    /** Applies a record without a correlation header. */
     public void onMessage(String value) {
-        projector.apply(parse(value));
+        onMessage(value, null);
     }
 
     EventLifecycleMessage parse(String value) {

@@ -77,13 +77,25 @@ public class EventService {
     }
     
     /**
-     * Search events by keyword
+     * Public lookup: only PUBLISHED events. Any other status gets the same 404 message as an
+     * unknown id, so existence of drafts/cancelled events is not revealed (privacy review F-1).
+     */
+    @Transactional(readOnly = true)
+    public Event getPublishedEventById(Long id) {
+        log.info("Fetching published event by ID: {}", id);
+        return eventRepository.findById(id)
+                .filter(e -> e.getStatus() == Event.EventStatus.PUBLISHED)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + id));
+    }
+
+    /**
+     * Public keyword search: PUBLISHED events only (privacy review F-2).
      */
     @Transactional(readOnly = true)
     public Page<Event> searchEvents(String keyword, int page, int size) {
         log.info("Searching events with keyword: {} - page: {}, size: {}", keyword, page, size);
         Pageable pageable = PageRequest.of(page, size);
-        return eventRepository.searchEvents(keyword, pageable);
+        return eventRepository.searchEventsByStatus(keyword, Event.EventStatus.PUBLISHED, pageable);
     }
     
     /**
@@ -418,6 +430,23 @@ public class EventService {
         return response;
     }
     
+    /**
+     * Public mapping: same as {@link #mapToResponse} but each tier carries a coarse
+     * availability status instead of exact remaining/total counts (privacy review F-3).
+     */
+    public EventResponse mapToPublicResponse(Event event, TicketAvailabilityPolicy policy) {
+        EventResponse response = mapToResponse(event);
+        if (response.getTicketTiers() != null) {
+            for (EventResponse.TicketTierDto dto : response.getTicketTiers()) {
+                dto.setAvailability(policy.classify(dto.getRemainingQuantity(), dto.getTotalQuantity()).name());
+                dto.setRemainingQuantity(null);
+                dto.setTotalQuantity(null);
+            }
+        }
+        response.setTotalAvailableTickets(null);
+        return response;
+    }
+
     /**
      * Map TicketTier entity to TicketTierDto
      */

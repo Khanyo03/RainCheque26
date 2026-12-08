@@ -122,26 +122,26 @@ class AdminEventControllerIntegrationTest {
     // =====================================================
 
     @Test
-    @DisplayName("GET /api/v1/admin/events without token returns 403")
+    @DisplayName("GET /api/v1/admin/events without token returns 401")
     void listEvents_unauthenticated_returns403() throws Exception {
         mockMvc.perform(get("/api/v1/admin/events"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("POST /api/v1/admin/events without token returns 403")
+    @DisplayName("POST /api/v1/admin/events without token returns 401")
     void createEvent_unauthenticated_returns403() throws Exception {
         mockMvc.perform(post("/api/v1/admin/events")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("DELETE /api/v1/admin/events/1 without token returns 403")
+    @DisplayName("DELETE /api/v1/admin/events/1 without token returns 401")
     void deleteEvent_unauthenticated_returns403() throws Exception {
         mockMvc.perform(delete("/api/v1/admin/events/1"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     // =====================================================
@@ -189,9 +189,9 @@ class AdminEventControllerIntegrationTest {
     // =====================================================
 
     @Test
-    @DisplayName("Full CRUD flow: create → read → update → patch status → delete → verify 404")
+    @DisplayName("Full CRUD flow: create â†’ read â†’ update â†’ patch status â†’ delete â†’ verify 404")
     void fullCrudFlow() throws Exception {
-        // CREATE - POST → 201, status should be DRAFT
+        // CREATE - POST â†’ 201, status should be DRAFT
         EventRequest createRequest = new EventRequest(
                 "Integration Test Event",
                 "A detailed description for the integration test event",
@@ -218,21 +218,21 @@ class AdminEventControllerIntegrationTest {
         Long createdEventId = objectMapper.readTree(createResponseBody).get("id").asLong();
         assertThat(createdEventId).isNotNull();
 
-        // READ LIST - GET → 200, verify created event is present
+        // READ LIST - GET â†’ 200, verify created event is present
         mockMvc.perform(get("/api/v1/admin/events")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray())
                 .andExpect(jsonPath("$.content[*].id", hasItem(createdEventId.intValue())));
 
-        // READ SINGLE - GET /{id} → 200
+        // READ SINGLE - GET /{id} â†’ 200
         mockMvc.perform(get("/api/v1/admin/events/" + createdEventId)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(createdEventId))
                 .andExpect(jsonPath("$.title").value("Integration Test Event"));
 
-        // UPDATE - PUT → 200, verify changes
+        // UPDATE - PUT â†’ 200, verify changes
         EventRequest updateRequest = new EventRequest(
                 "Updated Integration Test Event",
                 "Updated description",
@@ -254,7 +254,7 @@ class AdminEventControllerIntegrationTest {
                 .andExpect(jsonPath("$.category").value("Music"))
                 .andExpect(jsonPath("$.featured").value(true));
 
-        // PATCH STATUS to PUBLISHED → 200
+        // PATCH STATUS to PUBLISHED â†’ 200
         StatusRequest statusRequest = new StatusRequest(Event.EventStatus.PUBLISHED);
 
         mockMvc.perform(patch("/api/v1/admin/events/" + createdEventId + "/status")
@@ -264,12 +264,12 @@ class AdminEventControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"));
 
-        // DELETE → 204
+        // DELETE â†’ 204
         mockMvc.perform(delete("/api/v1/admin/events/" + createdEventId)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNoContent());
 
-        // GET deleted event → 404
+        // GET deleted event â†’ 404
         mockMvc.perform(get("/api/v1/admin/events/" + createdEventId)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNotFound());

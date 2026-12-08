@@ -57,6 +57,10 @@ spring:
 raincheque:
   kafka:
     enabled: false
+  # Off so cached test contexts that share one IP (127.0.0.1) cannot trip it; RateLimitFilterTest covers it.
+  ratelimit:
+    discovery:
+      enabled: false
 
 server:
   port: 0
@@ -65,6 +69,26 @@ server:
     include-binding-errors: always
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+      show-components: when_authorized
+      roles: ADMIN
+      probes:
+        enabled: true
+      validate-group-membership: false
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,kafka
+  metrics:
+    tags:
+      application: rain-cheque-backend
   health:
     mail:
       enabled: false
@@ -72,6 +96,10 @@ management:
       enabled: false
 
 logging:
+  # Same structured JSON console format as the main config (applies to every profile).
+  structured:
+    format:
+      console: ecs
   level:
     com.raincheque: WARN
     org.springframework.security: WARN

@@ -55,10 +55,21 @@ raincheque:
   realtime:
     enabled: ${RAINCHEQUE_REALTIME_ENABLED:false}
     endpoint: /ws
+    # Optional SockJS endpoint at <endpoint>-sockjs. The frontend uses native WebSocket only.
+    sockjs-enabled: ${RAINCHEQUE_REALTIME_SOCKJS_ENABLED:false}
     topic: /topic/discovery/events
     # Reuses the REST CORS origins (app.cors.allowed-origins below).
     allowed-origins: ${app.cors.allowed-origins}
     heartbeat-ms: 10000
+
+  # Per-client-IP limits (in memory, per instance). The client IP is request.getRemoteAddr();
+  # see server.forward-headers-strategy in application-prod.yml for running behind a proxy.
+  ratelimit:
+    discovery:
+      enabled: ${RAINCHEQUE_RATELIMIT_DISCOVERY_ENABLED:true}
+      requests-per-minute: ${RAINCHEQUE_RATELIMIT_DISCOVERY_RPM:60}
+    websocket:
+      max-connections-per-ip: ${RAINCHEQUE_RATELIMIT_WS_MAX_CONNECTIONS_PER_IP:5}
 
 springdoc:
   api-docs:
@@ -78,19 +89,43 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        # /actuator/health/** is public; every other /actuator/** endpoint requires ADMIN (SecurityConfig).
+        include: health,info,metrics,prometheus
   endpoint:
     health:
-      show-details: never
+      # Anonymous callers get only {"status":"UP"}; ADMIN sees components and details.
+      show-details: when_authorized
+      show-components: when_authorized
+      roles: ADMIN
       probes:
         enabled: true
+      # The readiness group lists "kafka", which only exists when raincheque.kafka.enabled=true.
+      validate-group-membership: false
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,kafka
   health:
     livenessState:
       enabled: true
     readinessState:
       enabled: true
+  metrics:
+    tags:
+      application: rain-cheque-backend
+  # Discovery endpoint latency comes from Boot's built-in http.server.requests timer
+  # (tagged with uri=/api/v1/discovery/events/nearby etc.); no custom @Timed needed.
 
 logging:
+  # Structured JSON (Elastic Common Schema) on the console in every profile. MDC entries such as
+  # correlationId are included as top-level fields.
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: rain-cheque-backend
   level:
     org.springframework.security: INFO
 
@@ -126,8 +161,15 @@ payment:
       webhook-secret: ${OZOW_WEBHOOK_SECRET:}
 
 app:
+  # JWT validation. Tokens must carry this iss/aud and a token_type claim (access|refresh).
+  # Changing issuer or audience invalidates all outstanding tokens (users log in again).
+  jwt:
+    clock-skew-seconds: ${APP_JWT_CLOCK_SKEW_SECONDS:30} # tolerance for exp/iat/nbf between servers
+    issuer: ${APP_JWT_ISSUER:raincheque-api}
+    audience: ${APP_JWT_AUDIENCE:raincheque-web}
   cors:
-    allowed-origins: http://localhost:5173,http://localhost:3000
+    # Exact origins (scheme://host[:port], no trailing slash), comma-separated. Validated by CorsProperties.
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
   upload:
     dir: ./uploads
   qr:

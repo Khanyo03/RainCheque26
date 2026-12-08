@@ -33,6 +33,15 @@ public interface EventRepository extends JpaRepository<Event, Long>, JpaSpecific
            "LOWER(e.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
            "LOWER(e.venue.name) LIKE LOWER(CONCAT('%', :keyword, '%'))")
     Page<Event> searchEvents(@Param("keyword") String keyword, Pageable pageable);
+
+    /** Public keyword search: same match rules as searchEvents, restricted to one status. */
+    @Query("SELECT e FROM Event e WHERE e.status = :status AND (" +
+           "LOWER(e.title) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "LOWER(e.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+           "LOWER(e.venue.name) LIKE LOWER(CONCAT('%', :keyword, '%')))")
+    Page<Event> searchEventsByStatus(@Param("keyword") String keyword,
+                                     @Param("status") Event.EventStatus status,
+                                     Pageable pageable);
     
     @Query("SELECT DISTINCT e.category FROM Event e WHERE e.category IS NOT NULL")
     List<String> findAllCategories();

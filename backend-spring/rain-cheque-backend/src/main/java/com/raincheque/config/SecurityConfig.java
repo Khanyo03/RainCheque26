@@ -2,8 +2,10 @@ package com.raincheque.config;
 
 import com.raincheque.security.JwtAuthenticationFilter;
 import com.raincheque.security.RateLimitFilter;
+import com.raincheque.security.RestAuthErrorHandlers;
 import com.raincheque.security.CustomUserDetailsService;
-import org.springframework.beans.factory.annotation.Value;
+import com.raincheque.realtime.RealtimeProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -22,53 +24,79 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 
 @Configuration
 @EnableWebSecurity
+@EnableConfigurationProperties(CorsProperties.class)
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final RateLimitFilter rateLimitFilter;
     private final CustomUserDetailsService userDetailsService;
+    private final RealtimeProperties realtimeProperties;
+    private final RestAuthErrorHandlers restAuthErrorHandlers;
 
-    @Value("${app.cors.allowed-origins}")
-    private String allowedOrigins;
+    /** Request headers the frontend sends (src/services/api.js) plus the correlation ID. */
+    static final List<String> ALLOWED_HEADERS = List.of(
+            "Authorization", "Content-Type", "Accept", "X-Requested-With", "X-Correlation-Id");
+    /** Response headers the frontend may read: ticket PDF filename and the correlation ID. */
+    static final List<String> EXPOSED_HEADERS = List.of("Content-Disposition", "X-Correlation-Id");
+    static final List<String> ALLOWED_METHODS = List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthFilter, RateLimitFilter rateLimitFilter, CustomUserDetailsService userDetailsService) {
+    private final CorsProperties corsProperties;
+
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthFilter, RateLimitFilter rateLimitFilter,
+                          CustomUserDetailsService userDetailsService, RealtimeProperties realtimeProperties,
+                          CorsProperties corsProperties) {
+        this.corsProperties = corsProperties;
+        this.restAuthErrorHandlers = new RestAuthErrorHandlers();
         this.jwtAuthFilter = jwtAuthFilter;
         this.rateLimitFilter = rateLimitFilter;
         this.userDetailsService = userDetailsService;
+        this.realtimeProperties = realtimeProperties;
     }
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        String wsEndpoint = realtimeProperties.getEndpoint();
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .headers(headers -> headers
             .frameOptions(frame -> frame.sameOrigin())
             )
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint(restAuthErrorHandlers.entryPoint())
+                .accessDeniedHandler(restAuthErrorHandlers.accessDeniedHandler())
+            )
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(auth -> auth
-                
+            .authorizeHttpRequests(auth -> {
+                if (realtimeProperties.isSockjsEnabled()) {
+                    String sockJs = realtimeProperties.sockJsEndpoint();
+                    auth.requestMatchers(sockJs, sockJs + "/**").permitAll();
+                }
+                auth
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers("/api/v1/auth/**").permitAll()
                 .requestMatchers("/api/v1/events/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/discovery/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                // Public read-only realtime endpoints (native /ws and SockJS /ws-sockjs). Origin is checked by
-                // the WebSocket handshake, not Spring Security CORS. No handler exists unless realtime is enabled.
-                .requestMatchers("/ws", "/ws/**", "/ws-sockjs", "/ws-sockjs/**").permitAll()
+                // Public read-only realtime endpoints, derived from raincheque.realtime.endpoint (validated at
+                // startup). The native handshake is GET-only. The permit is registered even when realtime is
+                // disabled; with no handler mapped the path returns 404. SockJS (which needs POST transports)
+                // is only permitted when raincheque.realtime.sockjs-enabled=true.
+                .requestMatchers(HttpMethod.GET, wsEndpoint, wsEndpoint + "/**").permitAll()
                 .requestMatchers("/uploads/**").permitAll()
-                .requestMatchers("/actuator/health/**").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                .requestMatchers("/actuator/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/payments/webhook/**").permitAll()
                 .requestMatchers("/api/v1/payments/*/refund").hasAnyRole("ADMIN")
                 .requestMatchers("/api/v1/payments/**").authenticated()
                 .requestMatchers("/api/v1/admin/**").hasAnyRole("VENUE_ADMIN", "ADMIN")
-                .anyRequest().authenticated()
-            )
+                .anyRequest().authenticated();
+            })
             .authenticationProvider(authenticationProvider())
             .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
@@ -96,13 +124,14 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
-        List<String> origins = Arrays.asList(allowedOrigins.split(","));
-
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(origins);
-        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(Arrays.asList("*"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowedOrigins(new ArrayList<>(corsProperties.getAllowedOrigins()));
+        configuration.setAllowedMethods(ALLOWED_METHODS);
+        configuration.setAllowedHeaders(ALLOWED_HEADERS);
+        configuration.setExposedHeaders(EXPOSED_HEADERS);
+        // The JWT travels in the Authorization header and the frontend never sets withCredentials,
+        // so cookies/credentials are not needed cross-origin.
+        configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

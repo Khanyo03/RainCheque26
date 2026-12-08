@@ -1,12 +1,15 @@
 package com.raincheque.messaging;
 
+import com.raincheque.observability.CorrelationIdFilter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +21,8 @@ import java.util.concurrent.TimeUnit;
 public class OutboxRelay {
 
     private static final int MAX_ERROR_LENGTH = 1000;
+    /** Kafka record header carrying the originating request's correlation ID. */
+    public static final String CORRELATION_HEADER = "correlationId";
 
     private final OutboxEventRepository repository;
     private final KafkaTemplate<String, String> kafkaTemplate;
@@ -39,7 +44,10 @@ public class OutboxRelay {
         List<OutboxEvent> batch = repository.findTop100ByPublishedAtIsNullOrderByIdAsc();
         for (OutboxEvent row : batch) {
             try {
-                kafkaTemplate.send(topic, String.valueOf(row.getAggregateId()), row.getPayload())
+                String key = String.valueOf(row.getAggregateId());
+                (CorrelationIdFilter.sanitize(row.getCorrelationId()) == null
+                        ? kafkaTemplate.send(topic, key, row.getPayload())
+                        : kafkaTemplate.send(toRecord(row)))
                         .get(sendTimeoutSeconds, TimeUnit.SECONDS);
                 row.setPublishedAt(Instant.now());
                 row.setLastError(null);
@@ -53,6 +61,16 @@ public class OutboxRelay {
                 return; // stop the batch to preserve per-event ordering
             }
         }
+    }
+
+    ProducerRecord<String, String> toRecord(OutboxEvent row) {
+        ProducerRecord<String, String> record =
+                new ProducerRecord<>(topic, String.valueOf(row.getAggregateId()), row.getPayload());
+        String correlationId = CorrelationIdFilter.sanitize(row.getCorrelationId());
+        if (correlationId != null) {
+            record.headers().add(CORRELATION_HEADER, correlationId.getBytes(StandardCharsets.UTF_8));
+        }
+        return record;
     }
 
     private void markFailed(OutboxEvent row, Exception e) {

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, User, AlertCircle } from 'lucide-react';
 import Logo from '../components/Logo';
 import api from '../services/api';
+import { writeCachedUser } from '../utils/userCache';
 
 const RegisterPage = () => {
   const navigate = useNavigate();
@@ -42,11 +43,12 @@ const RegisterPage = () => {
       
       // Store user data
       localStorage.setItem('token', response.data.token);
-      localStorage.setItem('user', JSON.stringify({
+      writeCachedUser({
+        id: response.data.id,
         email: response.data.email,
         fullName: response.data.fullName,
         role: response.data.role
-      }));
+      });
       
       // Redirect to dashboard instead of home
       navigate('/dashboard');

@@ -11,16 +11,18 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 
+import com.raincheque.config.CorsProperties;
+
 import java.util.List;
 
 /**
  * Public, read-only STOMP endpoint for discovery updates.
  *
- * <p>Two endpoints are registered because a SockJS-enabled endpoint does not accept plain WebSocket
- * clients on its own path (SockJS serves raw WebSocket at {@code <path>/websocket}):
+ * <p>Endpoints (a SockJS endpoint does not accept plain WebSocket clients on its own path, hence two):
  * <ul>
- *   <li>{@code <endpoint>} (default {@code /ws}): native WebSocket</li>
- *   <li>{@code <endpoint>-sockjs} (default {@code /ws-sockjs}): SockJS with fallbacks</li>
+ *   <li>{@code <endpoint>} (default {@code /ws}): native WebSocket, always registered</li>
+ *   <li>{@code <endpoint>-sockjs} (default {@code /ws-sockjs}): SockJS with fallbacks, only when
+ *       {@code raincheque.realtime.sockjs-enabled=true} (default false)</li>
  * </ul>
  * No message converter is configured here, so Boot's {@code ObjectMapper} writes the payloads.
  * There is no application destination prefix, so no {@code @MessageMapping} can receive client messages.
@@ -44,25 +46,39 @@ public class RealtimeWebSocketConfig implements WebSocketMessageBrokerConfigurer
 
     private final RealtimeProperties properties;
 
-    @org.springframework.beans.factory.annotation.Value("${app.cors.allowed-origins:}")
-    private String corsAllowedOrigins = "";
+    private final List<String> corsAllowedOrigins;
 
     private ThreadPoolTaskScheduler heartbeatScheduler;
 
-    public RealtimeWebSocketConfig(RealtimeProperties properties) {
+    /** Per-IP concurrent session cap (raincheque.ratelimit.websocket.max-connections-per-ip). */
+    private final WebSocketConnectionLimiter connectionLimiter;
+
+    public RealtimeWebSocketConfig(RealtimeProperties properties,
+                                   org.springframework.beans.factory.ObjectProvider<CorsProperties> corsProperties,
+                                   @org.springframework.beans.factory.annotation.Value(
+                                           "${raincheque.ratelimit.websocket.max-connections-per-ip:5}") int maxConnectionsPerIp) {
         this.properties = properties;
+        this.connectionLimiter = new WebSocketConnectionLimiter(maxConnectionsPerIp);
+        CorsProperties cors = corsProperties.getIfAvailable();
+        this.corsAllowedOrigins = cors == null ? List.of() : cors.getAllowedOrigins();
     }
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         String[] origins = originPatterns();
-        var nativeEndpoint = registry.addEndpoint(properties.getEndpoint());
-        var sockJsEndpoint = registry.addEndpoint(properties.getEndpoint() + "-sockjs");
+        var nativeEndpoint = registry.addEndpoint(properties.getEndpoint())
+                .addInterceptors(connectionLimiter.handshakeInterceptor());
         if (origins.length > 0) {
             nativeEndpoint.setAllowedOriginPatterns(origins);
-            sockJsEndpoint.setAllowedOriginPatterns(origins);
         }
-        sockJsEndpoint.withSockJS();
+        if (properties.isSockjsEnabled()) {
+            var sockJsEndpoint = registry.addEndpoint(properties.sockJsEndpoint())
+                    .addInterceptors(connectionLimiter.handshakeInterceptor());
+            if (origins.length > 0) {
+                sockJsEndpoint.setAllowedOriginPatterns(origins);
+            }
+            sockJsEndpoint.withSockJS();
+        }
     }
 
     @Override
@@ -89,7 +105,8 @@ public class RealtimeWebSocketConfig implements WebSocketMessageBrokerConfigurer
         registration.setMessageSizeLimit(MESSAGE_SIZE_LIMIT)
                 .setSendBufferSizeLimit(SEND_BUFFER_SIZE_LIMIT)
                 .setSendTimeLimit(SEND_TIME_LIMIT_MS)
-                .setTimeToFirstMessage(TIME_TO_FIRST_MESSAGE_MS);
+                .setTimeToFirstMessage(TIME_TO_FIRST_MESSAGE_MS)
+                .addDecoratorFactory(connectionLimiter::decorate);
     }
 
     @PreDestroy
@@ -100,16 +117,12 @@ public class RealtimeWebSocketConfig implements WebSocketMessageBrokerConfigurer
     }
 
     private String[] originPatterns() {
-        List<String> origins = properties.getAllowedOrigins().stream()
-                .flatMap(o -> java.util.Arrays.stream(o.split(",")))
-                .map(String::trim)
-                .filter(o -> !o.isEmpty())
-                .toList();
-        for (String origin : origins) {
-            if (origin.contains("*")) {
-                throw new IllegalStateException(
-                        "raincheque.realtime.allowed-origins must list explicit origins, got: " + origin);
-            }
+        List<String> origins;
+        try {
+            // Same rules as app.cors.allowed-origins (no '*', no path or trailing slash).
+            origins = CorsProperties.normalize(properties.getAllowedOrigins(), "raincheque.realtime.allowed-origins");
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(e.getMessage(), e);
         }
         warnIfNotInCorsList(origins);
         return origins.toArray(new String[0]);
@@ -120,10 +133,7 @@ public class RealtimeWebSocketConfig implements WebSocketMessageBrokerConfigurer
      * missing from app.cors.allowed-origins gets 403 even if it is allowed here.
      */
     private void warnIfNotInCorsList(List<String> origins) {
-        List<String> cors = java.util.Arrays.stream(corsAllowedOrigins.split(","))
-                .map(String::trim)
-                .filter(o -> !o.isEmpty())
-                .toList();
+        List<String> cors = corsAllowedOrigins;
         for (String origin : origins) {
             if (!cors.contains(origin)) {
                 log.warn("raincheque.realtime.allowed-origins entry '{}' is not in app.cors.allowed-origins; "

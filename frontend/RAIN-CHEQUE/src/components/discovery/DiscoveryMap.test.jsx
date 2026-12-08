@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
 import { buildMapsConfig } from '../../config/mapsConfig';
-import DiscoveryMap, { boundsToObject, MAP_ERROR_MESSAGE } from './DiscoveryMap';
+import DiscoveryMap, { boundsToObject, MAP_ERROR_MESSAGE, MAP_AUTH_ERROR_MESSAGE } from './DiscoveryMap';
 
 const mocks = vi.hoisted(() => ({
   apiProviderProps: null,
@@ -102,11 +102,47 @@ describe('DiscoveryMap', () => {
     expect(screen.getByTestId('map')).toHaveTextContent('marker');
   });
 
-  it.each(['FAILED', 'AUTH_FAILURE'])('shows the error state when status is %s', (status) => {
+  it.each([
+    ['FAILED', MAP_ERROR_MESSAGE],
+    ['AUTH_FAILURE', MAP_AUTH_ERROR_MESSAGE],
+  ])('shows the error state when status is %s', (status, message) => {
     mocks.status = status;
     renderMap(buildMapsConfig({ VITE_GOOGLE_MAPS_API_KEY: 'k' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(MAP_ERROR_MESSAGE);
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
     expect(screen.getByRole('link', { name: /browse events list/i })).toHaveAttribute('href', '/events');
     expect(screen.queryByTestId('map')).not.toBeInTheDocument();
+  });
+
+  describe('gm_authFailure', () => {
+    afterEach(() => {
+      delete window.gm_authFailure;
+    });
+
+    it('switches to the key-rejected state when Google calls gm_authFailure', () => {
+      renderMap(buildMapsConfig({ VITE_GOOGLE_MAPS_API_KEY: 'secret-looking-key-123' }));
+      expect(screen.getByTestId('map')).toBeInTheDocument();
+      act(() => window.gm_authFailure());
+      expect(screen.getByRole('alert')).toHaveTextContent(MAP_AUTH_ERROR_MESSAGE);
+      expect(screen.queryByTestId('map')).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain('secret-looking-key-123');
+    });
+
+    it('chains and restores a pre-existing handler on unmount', () => {
+      const previous = vi.fn();
+      window.gm_authFailure = previous;
+      const { unmount } = renderMap(buildMapsConfig({ VITE_GOOGLE_MAPS_API_KEY: 'k' }));
+      expect(window.gm_authFailure).not.toBe(previous);
+      act(() => window.gm_authFailure());
+      expect(previous).toHaveBeenCalledTimes(1);
+      unmount();
+      expect(window.gm_authFailure).toBe(previous);
+    });
+
+    it('removes its handler on unmount when none existed', () => {
+      const { unmount } = renderMap(buildMapsConfig({ VITE_GOOGLE_MAPS_API_KEY: 'k' }));
+      expect(typeof window.gm_authFailure).toBe('function');
+      unmount();
+      expect(window.gm_authFailure).toBeUndefined();
+    });
   });
 });

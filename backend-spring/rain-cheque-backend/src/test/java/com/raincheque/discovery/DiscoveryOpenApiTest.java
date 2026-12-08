@@ -37,7 +37,8 @@ class DiscoveryOpenApiTest {
 
     @Configuration
     @Import({DiscoveryController.class, GlobalExceptionHandler.class, SecurityConfig.class,
-            JwtAuthenticationFilter.class, RateLimitFilter.class, OpenApiConfig.class})
+            JwtAuthenticationFilter.class, RateLimitFilter.class, OpenApiConfig.class,
+            com.raincheque.realtime.RealtimeConfig.class})
     @ImportAutoConfiguration({
             org.springdoc.core.configuration.SpringDocConfiguration.class,
             org.springdoc.core.properties.SpringDocConfigProperties.class,

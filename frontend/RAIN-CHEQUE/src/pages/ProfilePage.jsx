@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Mail, Phone, Lock, Save } from 'lucide-react';
+import { writeCachedUser } from '../utils/userCache';
 
 const ProfilePage = () => {
   const navigate = useNavigate();
@@ -88,15 +89,14 @@ const ProfilePage = () => {
     }
     setValidationErrors({});
 
-    // Update localStorage, preserving existing fields like role
+    // Update the cached user, preserving id/role. The phone number is never cached
+    // (privacy review F-4); writeCachedUser keeps only id, email, fullName, role.
     const existingUser = JSON.parse(localStorage.getItem('user'));
-    const updated = {
+    writeCachedUser({
       ...existingUser,
       fullName: formData.fullName,
-      email: formData.email,
-      phone: formData.phone
-    };
-    localStorage.setItem('user', JSON.stringify(updated));
+      email: formData.email
+    });
 
     setSuccessMessage('Profile updated successfully.');
   };

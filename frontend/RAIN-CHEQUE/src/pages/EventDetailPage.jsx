@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorAlert from '../components/ErrorAlert';
 import api from '../services/api';
+import AvailabilityBadge, { isSoldOut } from '../components/AvailabilityBadge';
 
 const EventDetailPage = () => {
   const { id } = useParams();
@@ -62,7 +63,7 @@ const EventDetailPage = () => {
   };
 
   const handleBookNow = async () => {
-    if (!selectedTier) return;
+    if (!selectedTier || isSoldOut(selectedTier)) return;
     try {
       setLoading(true);
       setError(null);
@@ -198,12 +199,6 @@ const EventDetailPage = () => {
                   <MapPin className="w-5 h-5 text-red-700 mr-2 mt-0.5 flex-shrink-0" />
                   <span>{event.venue?.address || event.venueAddress}, {event.venue?.city || event.venueCity}, {event.venue?.country || 'USA'}</span>
                 </p>
-                {event.venue?.contactEmail && (
-                  <p className="text-sm text-gray-700">Email: {event.venue.contactEmail}</p>
-                )}
-                {event.venue?.contactPhone && (
-                  <p className="text-sm text-gray-700">Phone: {event.venue.contactPhone}</p>
-                )}
               </div>
             </div>
           </div>
@@ -251,12 +246,20 @@ const EventDetailPage = () => {
                   {event.ticketTiers?.map(tier => (
                     <div
                       key={tier.id}
-                      className={`border-4 p-4 cursor-pointer transition-all ${
-                        selectedTier?.id === tier.id
-                          ? 'border-black bg-red-700 text-white shadow-brutal'
-                          : 'border-black hover:bg-gray-100 shadow-brutal-sm'
+                      data-testid={`tier-${tier.id}`}
+                      aria-disabled={isSoldOut(tier) || undefined}
+                      className={`border-4 p-4 transition-all ${
+                        isSoldOut(tier)
+                          ? 'border-black opacity-60 cursor-not-allowed shadow-brutal-sm'
+                          : selectedTier?.id === tier.id
+                            ? 'cursor-pointer border-black bg-red-700 text-white shadow-brutal'
+                            : 'cursor-pointer border-black hover:bg-gray-100 shadow-brutal-sm'
                       }`}
-                      onClick={() => setSelectedTier(tier)}
+                      onClick={() => {
+                        if (isSoldOut(tier)) return;
+                        setSelectedTier(tier);
+                        setQuantity(1);
+                      }}
                     >
                       <div className="flex justify-between items-start mb-2 gap-2">
                         <div>
@@ -268,9 +271,7 @@ const EventDetailPage = () => {
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-sm">
-                        <span className={`${tier.remainingQuantity < 50 ? 'text-red-700 font-bold' : (selectedTier?.id === tier.id ? 'text-white/80' : 'text-gray-600')}`}>
-                          {tier.remainingQuantity} seats left
-                        </span>
+                        <AvailabilityBadge availability={tier.availability} />
                         <span className={`${selectedTier?.id === tier.id ? 'text-white/80' : 'text-gray-600'}`}>
                           Max {tier.maxPerUser} per person
                         </span>
@@ -341,7 +342,7 @@ const EventDetailPage = () => {
                 {/* Action Buttons */}
                 <button
                   onClick={handleBookNow}
-                  disabled={!selectedTier || loading}
+                  disabled={!selectedTier || isSoldOut(selectedTier) || loading}
                   className="w-full mb-3 inline-flex items-center justify-center gap-2 border-4 border-black bg-red-700 px-6 py-3 font-display uppercase tracking-tight text-white shadow-brutal transition-transform duration-100 hover:-translate-x-[2px] hover:-translate-y-[2px] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none"
                 >
                   {loading ? (

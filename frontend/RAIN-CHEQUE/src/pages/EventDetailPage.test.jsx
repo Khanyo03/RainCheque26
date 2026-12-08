@@ -42,8 +42,7 @@ const mockEventResponse = {
       name: 'General Admission',
       description: 'Standard entry',
       price: 50,
-      remainingQuantity: 200,
-      totalQuantity: 500,
+      availability: 'AVAILABLE',
       maxPerUser: 4,
       minPerUser: 1,
       benefits: ['Entry to event'],
@@ -96,7 +95,44 @@ describe('EventDetailPage', () => {
     expect(screen.getByText('A great outdoor music festival.')).toBeInTheDocument();
     expect(screen.getByText('General Admission')).toBeInTheDocument();
     expect(screen.getByText('R50')).toBeInTheDocument();
-    expect(screen.getByText('200 seats left')).toBeInTheDocument();
+    // Privacy F-3: public API sends availability, not counts.
+    expect(screen.getByText('Available')).toBeInTheDocument();
+    expect(screen.queryByText(/seats left/i)).not.toBeInTheDocument();
+  });
+
+  describe('tier availability (privacy F-3)', () => {
+    const withTiers = (tiers) => ({ ...mockEventResponse, ticketTiers: tiers });
+    const tier = (id, availability) => ({
+      id, name: `Tier ${id}`, description: '', price: 10, availability, maxPerUser: 2, minPerUser: 1, benefits: [], active: true,
+    });
+
+    it('renders Available / Few left / Sold out badges', async () => {
+      api.get.mockResolvedValue({ data: withTiers([tier(1, 'AVAILABLE'), tier(2, 'FEW_LEFT'), tier(3, 'SOLD_OUT')]) });
+      renderWithRouter('1');
+      await waitFor(() => expect(screen.getByText('Tier 1')).toBeInTheDocument());
+      const badges = screen.getAllByTestId('availability-badge').map((b) => b.textContent);
+      expect(badges).toEqual(['Available', 'Few left', 'Sold out']);
+    });
+
+    it('a SOLD_OUT tier cannot be selected and purchase stays disabled', async () => {
+      api.get.mockResolvedValue({ data: withTiers([tier(3, 'SOLD_OUT')]) });
+      renderWithRouter('1');
+      await waitFor(() => expect(screen.getByText('Tier 3')).toBeInTheDocument());
+      screen.getByTestId('tier-3').click();
+      const pay = screen.getByRole('button', { name: /proceed to payment/i });
+      await waitFor(() => expect(pay).toBeDisabled());
+      expect(screen.queryByText('Quantity')).not.toBeInTheDocument();
+      pay.click();
+      expect(api.post).not.toHaveBeenCalled();
+    });
+
+    it('a FEW_LEFT tier can be selected and enables purchase', async () => {
+      api.get.mockResolvedValue({ data: withTiers([tier(2, 'FEW_LEFT')]) });
+      renderWithRouter('1');
+      await waitFor(() => expect(screen.getByText('Tier 2')).toBeInTheDocument());
+      screen.getByTestId('tier-2').click();
+      await waitFor(() => expect(screen.getByRole('button', { name: /proceed to payment/i })).toBeEnabled());
+    });
   });
 
   it('displays a loading spinner during fetch', async () => {

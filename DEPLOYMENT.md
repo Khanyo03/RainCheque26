@@ -31,8 +31,21 @@ For the domain: register the `.co.za` name through a ZACR-accredited registrar, 
 ### 2. TLS and real hostname
 The ingress is hardcoded to `host: raincheque.local` with no TLS section. Production needs the real domain and HTTPS (cert-manager + Let's Encrypt on Kubernetes, or the provider's certificate mechanism).
 
-### 3. CORS is localhost-only
-`app.cors.allowed-origins` is currently `http://localhost:5173,http://localhost:3000`. The production `.co.za` origin must be added (ideally made environment-driven), otherwise the browser will block the frontend from calling the API.
+### 3. CORS
+`app.cors.allowed-origins` defaults to `http://localhost:5173,http://localhost:3000`. Set `APP_CORS_ALLOWED_ORIGINS` on the backend service (see the CORS section below), otherwise the browser blocks the frontend from calling the API.
+
+## CORS
+
+- Set `APP_CORS_ALLOWED_ORIGINS` on the backend to the exact deployed frontend origin, for example `https://raincheque-frontend.onrender.com`. List several origins comma-separated, with no trailing slash: `https://raincheque-frontend.onrender.com,https://www.example.co.za`.
+- `raincheque.realtime.allowed-origins` (WebSocket handshake) defaults to the same list. Override it only to narrow it; every realtime origin must also be in the CORS list, and the server logs a WARN at startup for any that is not.
+- Startup fails if an entry is `*`, contains a wildcard, has a path, query or trailing slash, or is not `http(s)://host[:port]`. Blank entries and surrounding spaces are ignored. In the `prod` profile an empty list also fails startup, and an `http://` origin other than localhost logs a WARN.
+- Allowed request headers: `Authorization`, `Content-Type`, `Accept`, `X-Requested-With`, `X-Correlation-Id`. Exposed response headers: `Content-Disposition`, `X-Correlation-Id`. Credentials (cookies) are not allowed; the JWT is sent in the `Authorization` header.
+
+Common mistakes:
+- A trailing slash (`https://raincheque-frontend.onrender.com/`). The browser sends the Origin without it, so it never matches.
+- The backend URL instead of the frontend URL.
+- `http://` instead of `https://`, or a missing non-default port (`http://localhost:5173`, not `http://localhost`).
+- `*`. It is rejected; list the origins explicitly.
 
 ### 4. Secrets hygiene
 The repository `.env` contains real-looking JWT, QR, database, and Paystack values.
@@ -61,7 +74,23 @@ The production frontend image must be built with `VITE_API_BASE_URL=https://<you
 #### Frontend build args (Docker / Render)
 Vite inlines `VITE_*` values at build time, so they must be supplied when the image is built, not at runtime. `frontend/RAIN-CHEQUE/Dockerfile` accepts these build args: `VITE_API_BASE_URL`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID`, `VITE_MAP_DEFAULT_LAT`, `VITE_MAP_DEFAULT_LNG`, `VITE_MAP_DEFAULT_ZOOM`, `VITE_PLACES_ENABLED`, `VITE_REALTIME_ENABLED`, `VITE_REALTIME_URL`. On Render, set them as environment variables on the Docker service (Render passes them to the build as build args). Unset values fall back to defaults. Without a maps key the discovery page shows "Maps key not configured".
 
-The Maps key is a public browser key. Restrict it by HTTP referrer (including the deployed origin) and to the Maps JavaScript API (plus Places API (New) if `VITE_PLACES_ENABLED=true`). Use a real Map ID in production instead of the `DEMO_MAP_ID` fallback.
+The Maps key is a public browser key. Restrict it by HTTP referrer (including the deployed origin) and to the Maps JavaScript API (plus Places API (New) if `VITE_PLACES_ENABLED=true`). Use a real Map ID in production instead of the `DEMO_MAP_ID` fallback. Full setup, quotas, rotation and verification steps: [docs/discovery/google-maps-key.md](docs/discovery/google-maps-key.md).
+
+## JWT Settings and One-Time Re-Login
+
+Tokens are validated for signature, expiry, issuer, audience and token type. Settings (in `application.yml`, overridable by env):
+
+| Property | Env var | Default | Purpose |
+|---|---|---|---|
+| `app.jwt.clock-skew-seconds` | `APP_JWT_CLOCK_SKEW_SECONDS` | `30` | Tolerance for `exp`/`iat`/`nbf` clock differences |
+| `app.jwt.issuer` | `APP_JWT_ISSUER` | `raincheque-api` | `iss` set on issue, required on parse |
+| `app.jwt.audience` | `APP_JWT_AUDIENCE` | `raincheque-web` | `aud` set on issue, required on parse |
+
+Every token also carries `token_type` (`access` or `refresh`). Only access tokens authenticate API requests; only refresh tokens are accepted by `POST /api/v1/auth/refresh`.
+
+**One-time effect of this release:** tokens issued before it have no `iss`, `aud` or `token_type`, so they are rejected. Signed-in users get a 401 on their next protected request and must log in again once. Changing the issuer, audience or JWT secret later has the same effect.
+
+Unauthenticated requests to protected routes now return **401** (previously 403). Authenticated users without the required role still get **403**. Both use the standard error JSON.
 
 ## Non-Blocking Follow-Ups
 
@@ -109,3 +138,44 @@ The Maps key is a public browser key. Restrict it by HTTP referrer (including th
 3. Is there a Paystack live (production) account ready?
 
 Answering these determines the exact ordered steps and which configuration changes come next.
+
+## Rate limits and client IPs behind Render
+
+The rate limiters (auth 10/min, discovery 60/min, WebSocket 5 concurrent sessions per IP) key on `request.getRemoteAddr()`. They do not read `X-Forwarded-For` themselves, because any client can set that header and choose its own key.
+
+On Render the app sits behind a proxy, so the raw remote address is the proxy's. The `prod` profile sets `server.forward-headers-strategy=native` (env `SERVER_FORWARD_HEADERS_STRATEGY`). Tomcat's RemoteIpValve then takes the client IP from `X-Forwarded-For`, but only when the connection comes from an internal proxy address (10/8, 172.16/12, 192.168/16, 127/8 and similar).
+
+Trade-offs:
+- If the app is reachable directly, without a proxy, from an internal address, that caller could spoof the header. In that case set `SERVER_FORWARD_HEADERS_STRATEGY=none`.
+- With `none` behind a proxy, every client shares the proxy's IP and one limit.
+- Limits are held in memory per instance. With several instances each one counts separately, so the effective limit multiplies; use a shared store such as Redis if that matters.
+
+## Observability
+
+### Correlation IDs
+- Every HTTP response carries `X-Correlation-Id`, including 401, 403, 404 and 429. The frontend sends a fresh UUID per request (`src/services/api.js`); the backend reuses it only if it matches `^[A-Za-z0-9-]{8,64}$`, otherwise it generates a UUID (this blocks log injection). CORS allows and exposes the header.
+- The ID is in every log line of the request as `correlationId`. It is not added to the error JSON body (the error contract is fixed at `timestamp,status,error,message,fieldErrors`); read it from the response header.
+- Lifecycle events: the outbox row stores the request's ID (`event_outbox.correlation_id`, migration `V5__outbox_correlation_id.sql`; apply it manually where Flyway is off) and `OutboxRelay` sends it as the Kafka record header `correlationId`. `EventLifecycleConsumer` puts it in the MDC while projecting, so projector and realtime broadcast logs share the ID.
+
+### Structured logs
+Console logs are JSON in every profile (Spring Boot ECS format, `logging.structured.format.console=ecs`). Useful fields: `@timestamp`, `log.level`, `log.logger`, `message`, `process.thread.name`, `service.name` (`rain-cheque-backend`), `error.type`/`error.message`/`error.stack_trace`, and `correlationId` (from the MDC). Search Render logs for a correlation ID to see one request end to end.
+
+### Health checks
+| URL | Access | Use |
+|---|---|---|
+| `/actuator/health` | public, status only | overall status |
+| `/actuator/health/liveness` | public | process is alive (restart if down) |
+| `/actuator/health/readiness` | public | ready for traffic: `readinessState`, `db`, and `kafka` when `RAINCHEQUE_KAFKA_ENABLED=true` (broker `describeCluster`, 3 s timeout, `raincheque.kafka.health.timeout-ms`) |
+
+Set Render's **Health Check Path** to `/actuator/health/readiness`. Anonymous callers only see `{"status":"UP"}`; components and details are shown to ADMIN only (`show-details: when_authorized`). The `dev`/`local` profiles still use `show-details: always` for local debugging.
+
+### Metrics
+- `/actuator/metrics` and `/actuator/prometheus` require an ADMIN JWT (401 anonymous, 403 for other roles). Every other `/actuator/**` path is ADMIN-only too.
+- Scrape: `curl -H "Authorization: Bearer <admin access token>" https://<api-host>/actuator/prometheus`. A Prometheus job needs `authorization: { type: Bearer, credentials: <token> }`; access tokens expire (24 h), so refresh them or scrape from a trusted job that logs in.
+- All metrics carry the tag `application="rain-cheque-backend"`. Custom counters: `raincheque_location_projection_total`, `raincheque_realtime_broadcast_total`. Discovery latency comes from Boot's built-in `http_server_requests_seconds{uri="/api/v1/discovery/events/nearby"}` (and `uri="/api/v1/discovery/events"` for viewport search), so no custom timer is added.
+
+### PII and secrets in logs
+- Never log passwords, JWTs, refresh tokens, QR secrets, Paystack/Stripe keys, webhook signatures or full request bodies.
+- Do not log raw email addresses. Log the user id, or mask with `LogMasking.maskEmail` (`j***@d***.com`). Auth and email-sending logs follow this rule.
+- Payment provider references (e.g. Paystack `reference`) are opaque transaction IDs and may be logged to support reconciliation.
+- Search keywords are logged by `EventService`; they are user input but not personal data. Revisit if that changes.

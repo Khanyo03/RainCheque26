@@ -16,8 +16,20 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
+/**
+ * Issues and validates JWTs.
+ * <p>
+ * Every token carries {@code iss}, {@code aud} and a {@code token_type} claim ({@code access} or
+ * {@code refresh}). Parsing verifies the signature, expiry (with {@code app.jwt.clock-skew-seconds}
+ * of tolerance), issuer and audience; any failure throws {@link JwtException}. Expiry is checked
+ * only by the parser, so the clock skew applies in one place.
+ */
 @Service
 public class JwtService {
+
+    public static final String TOKEN_TYPE_CLAIM = "token_type";
+    public static final String ACCESS = "access";
+    public static final String REFRESH = "refresh";
 
     @Value("${spring.security.jwt.secret}")
     private String secretKey;
@@ -27,6 +39,15 @@ public class JwtService {
 
     @Value("${spring.security.jwt.refresh-expiration:604800000}")
     private long refreshExpiration;
+
+    @Value("${app.jwt.clock-skew-seconds:30}")
+    private long clockSkewSeconds;
+
+    @Value("${app.jwt.issuer:raincheque-api}")
+    private String issuer;
+
+    @Value("${app.jwt.audience:raincheque-web}")
+    private String audience;
 
     private SecretKey signingKey;
 
@@ -38,6 +59,9 @@ public class JwtService {
                 "JWT secret must be at least 256 bits (32 bytes). Current length: " + keyBytes.length + " bytes. " +
                 "Set SPRING_SECURITY_JWT_SECRET to a value with at least 32 characters."
             );
+        }
+        if (clockSkewSeconds < 0) {
+            throw new IllegalStateException("app.jwt.clock-skew-seconds must be >= 0");
         }
         this.signingKey = new SecretKeySpec(keyBytes, "HmacSHA256");
     }
@@ -56,42 +80,51 @@ public class JwtService {
     }
 
     public String generateToken(Map<String, Object> extraClaims, User user) {
-        return buildToken(extraClaims, user, jwtExpiration);
+        return buildToken(extraClaims, user.getEmail(), ACCESS, jwtExpiration);
     }
 
     public String generateRefreshToken(User user) {
-        return buildToken(new HashMap<>(), user, refreshExpiration);
+        return buildToken(new HashMap<>(), user.getEmail(), REFRESH, refreshExpiration);
     }
 
-    private String buildToken(Map<String, Object> extraClaims, User user, long expiration) {
+    private String buildToken(Map<String, Object> extraClaims, String subject, String type, long expiration) {
         Date now = new Date();
         Date exp = new Date(now.getTime() + expiration);
 
         return Jwts.builder()
                 .claims().add(extraClaims).and()
-                .subject(user.getEmail())
+                .claim(TOKEN_TYPE_CLAIM, type)
+                .subject(subject)
+                .issuer(issuer)
+                .audience().add(audience).and()
                 .issuedAt(now)
                 .expiration(exp)
                 .signWith(signingKey)
                 .compact();
     }
 
+    /** True if the token parses (signature, expiry with skew, iss, aud), is an access token, and matches the user. */
     public boolean isTokenValid(String token, UserDetails userDetails) {
-        final String username = extractUsername(token);
-        return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
+        Claims claims = extractAllClaims(token);
+        return ACCESS.equals(claims.get(TOKEN_TYPE_CLAIM, String.class))
+                && userDetails.getUsername().equals(claims.getSubject());
     }
 
-    private boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(new Date());
-    }
-
-    private Date extractExpiration(String token) {
-        return extractClaim(token, Claims::getExpiration);
+    /** True if the token parses and has the given {@code token_type}. Never throws. */
+    public boolean isTokenOfType(String token, String type) {
+        try {
+            return type.equals(extractAllClaims(token).get(TOKEN_TYPE_CLAIM, String.class));
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
                 .verifyWith(signingKey)
+                .clockSkewSeconds(clockSkewSeconds)
+                .requireIssuer(issuer)
+                .requireAudience(audience)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
@@ -100,8 +133,8 @@ public class JwtService {
     public boolean validateToken(String token) {
         try {
             extractAllClaims(token);
-            return !isTokenExpired(token);
-        } catch (Exception e) {
+            return true;
+        } catch (JwtException | IllegalArgumentException e) {
             return false;
         }
     }
@@ -114,44 +147,17 @@ public class JwtService {
         return jwtExpiration;
     }
 
-    public boolean canRefreshToken(String token) {
-        try {
-            Claims claims = extractAllClaims(token);
-
-            Date expiration = claims.getExpiration();
-            if (expiration != null && expiration.before(new Date())) {
-                return false;
-            }
-
-            Date issuedAt = claims.getIssuedAt();
-            if (issuedAt != null) {
-                long ageMillis = System.currentTimeMillis() - issuedAt.getTime();
-                if (ageMillis < 60_000) {
-                    return false;
-                }
-            }
-
-            return true;
-        } catch (JwtException e) {
-            return false;
+    /**
+     * Issues a new access token for the subject of a valid refresh token. Only the subject is carried
+     * over; no other claims are copied. The refresh token itself is not rotated.
+     *
+     * @throws JwtException if the token is invalid or is not a refresh token
+     */
+    public String refreshToken(String refreshToken) {
+        Claims claims = extractAllClaims(refreshToken);
+        if (!REFRESH.equals(claims.get(TOKEN_TYPE_CLAIM, String.class))) {
+            throw new JwtException("Not a refresh token");
         }
-    }
-
-    public String refreshToken(String token) {
-        if (!canRefreshToken(token)) {
-            throw new RuntimeException("Token cannot be refreshed");
-        }
-
-        Claims claims = extractAllClaims(token);
-        Map<String, Object> refreshedClaims = new HashMap<>(claims);
-        Date now = new Date();
-        Date expiry = new Date(now.getTime() + jwtExpiration);
-
-        return Jwts.builder()
-                .claims().add(refreshedClaims).and()
-                .issuedAt(now)
-                .expiration(expiry)
-                .signWith(signingKey)
-                .compact();
+        return buildToken(new HashMap<>(), claims.getSubject(), ACCESS, jwtExpiration);
     }
 }

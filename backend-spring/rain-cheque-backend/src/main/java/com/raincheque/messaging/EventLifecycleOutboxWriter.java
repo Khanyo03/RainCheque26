@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.raincheque.entity.Event;
 import com.raincheque.entity.TicketTier;
 import com.raincheque.entity.Venue;
+import com.raincheque.observability.CorrelationIdFilter;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -69,6 +71,7 @@ public class EventLifecycleOutboxWriter {
         row.setEventType(type.name());
         row.setEventVersion(eventVersion);
         row.setOccurredAt(message.occurredAt());
+        row.setCorrelationId(CorrelationIdFilter.sanitize(MDC.get(CorrelationIdFilter.MDC_KEY)));
         try {
             row.setPayload(objectMapper.writeValueAsString(message));
         } catch (JsonProcessingException e) {

@@ -245,6 +245,18 @@ describe('EventFormPage', () => {
       });
     });
 
+    it('loads the event for editing via the admin endpoint (drafts are hidden from the public API)', async () => {
+      adminEventService.get.mockResolvedValue({ data: { ...mockEvent, status: 'DRAFT' } });
+      renderEditMode('1');
+      await waitFor(() => expect(adminEventService.get).toHaveBeenCalledWith('1'));
+      const { readFileSync } = await import('fs');
+      const { resolve } = await import('path');
+      const apiSource = readFileSync(resolve(import.meta.dirname, '../services/api.js'), 'utf-8');
+      expect(apiSource).toMatch(/get:\s*\(id\)\s*=>\s*api\.get\(`\/admin\/events\/\$\{id\}`\)/);
+      const formSource = readFileSync(resolve(import.meta.dirname, './EventFormPage.jsx'), 'utf-8');
+      expect(formSource).not.toMatch(/['`]\/events\//);
+    });
+
     it('renders the Edit Event heading', async () => {
       adminEventService.get.mockResolvedValue({ data: mockEvent });
       renderEditMode('1');

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, MapPin, Clock, Users } from 'lucide-react';
+import { AVAILABILITY_LABELS } from './AvailabilityBadge';
 
 const EventCard = ({ event }) => {
   // Safely format date
@@ -22,11 +23,16 @@ const EventCard = ({ event }) => {
     }
   };
 
-  // Calculate total remaining tickets safely
-  const getTotalRemaining = () => {
-    if (!event.ticketTiers || !Array.isArray(event.ticketTiers)) return 0;
-    return event.ticketTiers.reduce((acc, tier) => acc + (tier.remainingQuantity || 0), 0);
+  // Overall availability from per-tier status (the public API has no stock counts).
+  const getOverallAvailability = () => {
+    const tiers = Array.isArray(event.ticketTiers) ? event.ticketTiers : [];
+    const statuses = tiers.map((t) => t.availability).filter(Boolean);
+    if (statuses.length === 0) return null;
+    if (statuses.every((s) => s === 'SOLD_OUT')) return 'SOLD_OUT';
+    if (statuses.includes('AVAILABLE')) return 'AVAILABLE';
+    return 'FEW_LEFT';
   };
+  const overall = getOverallAvailability();
 
   return (
     <Link to={`/events/${event.id}`} className="block h-full">
@@ -95,10 +101,12 @@ const EventCard = ({ event }) => {
                 )}
               </div>
             </div>
-            <span className="mx-tag flex items-center">
-              <Users className="w-4 h-4 mr-1" />
-              {getTotalRemaining()} left
-            </span>
+            {overall && (
+              <span className="mx-tag flex items-center">
+                <Users className="w-4 h-4 mr-1" />
+                {AVAILABILITY_LABELS[overall]}
+              </span>
+            )}
           </div>
         </div>
       </div>
