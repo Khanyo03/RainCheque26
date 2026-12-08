@@ -1,3 +1,6 @@
+-- LEGACY (H2 era). Not used by Flyway, Docker Compose or any profile.
+-- Local seed data now lives in src/main/resources/db/seed/postgresql/V2__seed_reference_data.sql
+-- (local profile only, never in prod). Kept only for reference and database/reset-db.sql.
 -- First, clear existing users (if any)
 TRUNCATE TABLE users CASCADE;
 

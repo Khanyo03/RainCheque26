@@ -26,7 +26,8 @@ spring:
 
   flyway:
     enabled: true
-    locations: classpath:db/migration/postgresql
+    # Schema migrations plus local seed data (V2). Prod uses only db/migration/postgresql.
+    locations: classpath:db/migration/postgresql,classpath:db/seed/postgresql
     baseline-on-migrate: false
 
   mail:

@@ -35,8 +35,16 @@ spring:
     init:
       mode: never
 
+  # Flyway owns the schema; Hibernate only validates it. Seed data (db/seed/postgresql, V2) is NOT
+  # included. Rollback: SPRING_FLYWAY_ENABLED=false and apply migrations by hand.
+  # Existing database without flyway_schema_history: set SPRING_FLYWAY_BASELINE_ON_MIGRATE=true and
+  # SPRING_FLYWAY_BASELINE_VERSION (see DEPLOYMENT.md) for the first start only.
   flyway:
-    enabled: false
+    enabled: true
+    locations: classpath:db/migration/postgresql
+    baseline-on-migrate: false
+    clean-disabled: true
+    validate-on-migrate: true
 
 # API docs are not exposed in production
 springdoc:

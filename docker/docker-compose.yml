@@ -1,47 +1,44 @@
+# RainCheque local stack: PostgreSQL/PostGIS, Kafka (KRaft), backend, frontend, pgAdmin.
+# Start from this directory:  docker compose --env-file .env up --build
+# Copy .env.example to .env first and fill in the secrets. See README.md in this folder.
+# Machines without Docker: docs/discovery/local-setup.md (native Windows setup).
+
 services:
   postgres:
-    image: postgis/postgis:15-3.5-alpine
+    # Major 17 matches native dev and CI. Volumes created by the old 15 image cannot be
+    # opened by 17: run `docker compose down -v` once to recreate them (deletes local data).
+    image: postgis/postgis:17-3.5-alpine
     container_name: rain-cheque-db
     environment:
       POSTGRES_DB: raincheque
-      POSTGRES_USER: raincheque_admin
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER:-raincheque_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker/.env}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ../database/init:/docker-entrypoint-initdb.d
+      # No init scripts are mounted. The backend runs with the 'local' profile and Flyway
+      # (db/migration/postgresql V1-V5) creates the schema, PostGIS extension and seed data.
+      # database/init/01-schema.sql uses H2 syntax and fails on PostgreSQL.
     networks:
       - rain-cheque-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U raincheque_admin -d raincheque"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  redis:
-    image: redis:7-alpine
-    container_name: rain-cheque-redis
-    command: redis-server --requirepass ${REDIS_PASSWORD:-changeme}
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    networks:
-      - rain-cheque-network
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-changeme}", "ping"]
+      # $$ escapes Compose interpolation so the container's own env vars are used.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   kafka:
-    image: apache/kafka:3.9.0
+    # 3.9.1 matches the native install. CI pins 3.8.1 only because of a Testcontainers
+    # startup issue with 3.9.0; that does not affect plain Compose.
+    image: apache/kafka:3.9.1
     container_name: rain-cheque-kafka
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # INTERNAL (kafka:19092) is for containers; EXTERNAL (localhost:9092) is for the host.
       KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://localhost:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
@@ -56,6 +53,12 @@ services:
       - kafka_data:/var/lib/kafka/data
     networks:
       - rain-cheque-network
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:19092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
 
   backend:
     build:
@@ -63,51 +66,69 @@ services:
       dockerfile: Dockerfile
     container_name: rain-cheque-backend
     environment:
-      SPRING_PROFILES_ACTIVE: prod
-      SPRING_SECURITY_JWT_SECRET: ${SPRING_SECURITY_JWT_SECRET}
-      APP_QR_SECRET: ${APP_QR_SECRET}
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/raincheque
-      SPRING_DATASOURCE_USERNAME: raincheque_admin
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: 6379
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-changeme}
-      PAYSTACK_API_KEY: ${PAYSTACK_API_KEY}
-      PAYSTACK_WEBHOOK_SECRET: ${PAYSTACK_WEBHOOK_SECRET}
+      # 'local' = PostgreSQL + Flyway + ddl-auto validate (application-local.yml).
+      SPRING_PROFILES_ACTIVE: local
+      DB_URL: jdbc:postgresql://postgres:5432/raincheque
+      DB_USERNAME: ${POSTGRES_USER:-raincheque_admin}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker/.env}
+      SPRING_SECURITY_JWT_SECRET: ${SPRING_SECURITY_JWT_SECRET:?Set SPRING_SECURITY_JWT_SECRET in docker/.env}
+      APP_QR_SECRET: ${APP_QR_SECRET:?Set APP_QR_SECRET in docker/.env}
+      APP_JWT_ISSUER: ${APP_JWT_ISSUER:-raincheque-api}
+      APP_JWT_AUDIENCE: ${APP_JWT_AUDIENCE:-raincheque-web}
+      # Paystack is enabled in the local profile; use test keys.
+      PAYSTACK_API_KEY: ${PAYSTACK_API_KEY:?Set PAYSTACK_API_KEY (Paystack test key) in docker/.env}
+      PAYSTACK_WEBHOOK_SECRET: ${PAYSTACK_WEBHOOK_SECRET:?Set PAYSTACK_WEBHOOK_SECRET in docker/.env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
-      RAINCHEQUE_KAFKA_ENABLED: "true"
+      RAINCHEQUE_KAFKA_ENABLED: ${RAINCHEQUE_KAFKA_ENABLED:-true}
+      RAINCHEQUE_LOCATION_ENABLED: ${RAINCHEQUE_LOCATION_ENABLED:-true}
+      RAINCHEQUE_REALTIME_ENABLED: ${RAINCHEQUE_REALTIME_ENABLED:-true}
+      # Exact browser origin of the frontend below (no trailing slash). Validated at startup.
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      # Rate limits use the defaults from application.yml (60 rpm discovery, 5 WS per IP).
     ports:
       - "8081:8081"
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
       kafka:
-        condition: service_started
+        condition: service_healthy
     networks:
       - rain-cheque-network
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/actuator/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
+      # The runtime image (eclipse-temurin:17-jre-alpine) ships BusyBox wget, not curl.
+      # Readiness covers readinessState, db and kafka.
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8081/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
   frontend:
     build:
       context: ../frontend/RAIN-CHEQUE
       dockerfile: Dockerfile
+      # Vite inlines these at build time. They are public values, not secrets.
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8081/api/v1}
+        VITE_GOOGLE_MAPS_API_KEY: ${VITE_GOOGLE_MAPS_API_KEY:-}
+        VITE_GOOGLE_MAPS_MAP_ID: ${VITE_GOOGLE_MAPS_MAP_ID:-}
+        VITE_MAP_DEFAULT_LAT: ${VITE_MAP_DEFAULT_LAT:-}
+        VITE_MAP_DEFAULT_LNG: ${VITE_MAP_DEFAULT_LNG:-}
+        VITE_MAP_DEFAULT_ZOOM: ${VITE_MAP_DEFAULT_ZOOM:-}
+        VITE_PLACES_ENABLED: ${VITE_PLACES_ENABLED:-false}
+        VITE_REALTIME_ENABLED: ${VITE_REALTIME_ENABLED:-true}
+        VITE_REALTIME_URL: ${VITE_REALTIME_URL:-ws://localhost:8081/ws}
     container_name: rain-cheque-frontend
     ports:
-      - "80:80"
+      # Host 3000 -> nginx 80. Must match APP_CORS_ALLOWED_ORIGINS.
+      - "3000:80"
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - rain-cheque-network
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80/healthz"]
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:80/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -117,7 +138,7 @@ services:
     container_name: rain-cheque-pgadmin
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@raincheque.com
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?Set PGADMIN_DEFAULT_PASSWORD in docker/.env}
     ports:
       - "5050:80"
     depends_on:
@@ -128,7 +149,6 @@ services:
 
 volumes:
   postgres_data:
-  redis_data:
   kafka_data:
 
 networks:
