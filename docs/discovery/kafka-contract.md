@@ -1,6 +1,6 @@
-# Event lifecycle Kafka contract (Phase 1)
+# Event lifecycle Kafka contract
 
-The backend publishes a message whenever a published event is created in public view, changed, or withdrawn. Consumers (the discovery service in Phase 2) use these messages to keep their own copy of public event data.
+The backend publishes a message whenever an event becomes public, changes while public, or is withdrawn. The location projection consumer (`EventLifecycleConsumer`) uses these messages to keep its own copy of public event data in `event_location`. Architecture overview: [README.md](README.md).
 
 ## Topics
 
@@ -92,6 +92,13 @@ Consumers must treat any `EVENT_UPDATED` whose payload status is not `PUBLISHED`
 - Use `messageId` to detect duplicates. Keep processed ids at least as long as topic retention.
 - Check `schemaVersion` first. Reject versions the consumer does not know.
 
+## Compatibility policy
+
+- `schemaVersion` stays `1` on `raincheque.events.lifecycle.v1`. Changes within v1 are **additive only**: new optional fields may be added to the envelope or payload. Existing fields are never removed, renamed, retyped or given a new meaning.
+- Consumers must ignore unknown fields. `EventLifecycleConsumer` does (`FAIL_ON_UNKNOWN_PROPERTIES` disabled).
+- A breaking change needs a new topic (`raincheque.events.lifecycle.v2`) with `schemaVersion` `2`. Publish to both topics until every consumer has moved, then retire v1. The validator rejects an unknown `schemaVersion` and sends the record to the DLT.
+- Any new payload field must pass the privacy rules in [privacy-review.md](privacy-review.md). The envelope and payload key sets are pinned in `DiscoveryPrivacyContractTest`, so adding a field means updating that test on purpose.
+
 ## Delivery guarantees
 
 The service uses a transactional outbox. `EventService` writes the event change and a row in `event_outbox` in the same database transaction (after `flush()` so the new version is known). If the transaction rolls back, no row exists. `OutboxRelay` polls unsent rows and sends them to Kafka.
@@ -102,14 +109,20 @@ The service uses a transactional outbox. `EventService` writes the event change 
 
 ## Producer retry
 
-The relay retries failed rows on every poll (default every 1000 ms). Each failure increments `attempts` and stores a `last_error` string, cut to 1000 characters. A send waits up to 10 seconds for the broker acknowledgement.
+Each poll reads at most 100 unsent rows (`published_at IS NULL`, ordered by id). The relay retries failed rows on every poll (default every 1000 ms, fixed delay). Each failure increments `attempts` and stores a `last_error` string, cut to 1000 characters. A send waits up to 10 seconds for the broker acknowledgement.
+
+`attempts` is a diagnostic counter only (`INTEGER NOT NULL DEFAULT 0`); the relay never reads it.
+
+## Correlation ID
+
+`EventLifecycleOutboxWriter` stores the request's MDC `correlationId` (from `X-Correlation-Id`, see [discovery-api.md](discovery-api.md#correlation-id)) in `event_outbox.correlation_id`. The relay sends it as the Kafka record header `correlationId` (UTF-8) when it matches `^[A-Za-z0-9-]{8,64}$`; otherwise the record has no header. The consumer re-validates the header and puts it in the MDC while projecting, so producer and consumer log lines share the ID. Rows written outside a request (the startup backfill) have no ID.
 
 Open items:
 
 - There is no maximum attempt cap. A row that always fails blocks all later rows.
 - Published rows are never pruned, so `event_outbox` grows without limit.
 
-## Location projection consumer (Phase 2)
+## Location projection consumer
 
 `EventLifecycleConsumer` (package `com.raincheque.location`) reads the lifecycle topic with consumer group `raincheque-location-projection` and `auto-offset-reset: earliest`. It loads only when both `raincheque.location.enabled=true` and `raincheque.kafka.enabled=true`. Offsets are committed by the container after each record is processed or sent to the DLT.
 
@@ -186,6 +199,6 @@ Then start the backend and read the topic from the broker container, for example
 docker exec rain-cheque-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic raincheque.events.lifecycle.v1 --from-beginning --property print.key=true
 ```
 
-## Known gap
+## Schema
 
-The `prod` profile uses `ddl-auto: validate`. It needs a database migration for `events.version`, `venues.latitude`, `venues.longitude` and the `event_outbox` table before Kafka publishing works there. This is planned for Phase 2.
+Flyway creates the tables in every PostgreSQL profile (`local` and `prod`): `event_outbox` in V1, `event_location` in V3, its geometry index in V4 and `event_outbox.correlation_id` in V5. Hibernate only validates (`ddl-auto: validate`). See [startup.md](startup.md).

@@ -1,13 +1,32 @@
 # Discovery API
 
 Public, read-only endpoints for the map-based event discovery feature. They need no authentication and
-accept only `GET`.
+accept only `GET`. Any other method on `/api/v1/discovery/**` without a valid JWT gets **401**.
 
 The endpoints exist only when `raincheque.location.enabled=true` (env `RAINCHEQUE_LOCATION_ENABLED`).
 With location disabled they are absent from the app and from the OpenAPI docs.
 
-**Live docs (dev/local only):** `http://localhost:8081/swagger-ui.html`, with the raw spec at
-`/v3/api-docs`. Both are disabled in the `prod` profile.
+Only `PUBLISHED` events are returned. Data comes from the `event_location` projection, and rows with any
+other status (`DRAFT`, `CANCELLED`, `COMPLETED`) are excluded from every endpoint, including
+`/events/{eventId}`. Architecture overview: [README.md](README.md).
+
+## OpenAPI (live spec)
+
+| Path | Content |
+|---|---|
+| `/v3/api-docs` | OpenAPI 3 JSON (`springdoc.api-docs.path`) |
+| `/swagger-ui.html` | Swagger UI (`springdoc.swagger-ui.path`) |
+
+- Available in the `dev` and `local` profiles, at `http://localhost:8081`. The discovery operations appear
+  only when location is enabled, so use the `local` profile (or set `RAINCHEQUE_LOCATION_ENABLED=true`).
+  In plain `dev` the spec has no discovery tag.
+- Disabled in `prod` (`springdoc.api-docs.enabled=false`, `springdoc.swagger-ui.enabled=false`), so no spec
+  or UI is served there.
+- Security: `SecurityConfig` permits `GET /v3/api-docs/**`, `/swagger-ui/**` and `/swagger-ui.html`
+  without a JWT, in every profile. Other methods on those paths need a JWT. The prod protection comes from
+  springdoc being disabled, not from Spring Security.
+- The discovery operations are documented with `security = {}` (public) and carry the 400/404 examples
+  shown below.
 
 ## Endpoints
 
@@ -23,7 +42,7 @@ With location disabled they are absent from the app and from the OpenAPI docs.
 
 | Param | Unit / format | Rules |
 |---|---|---|
-| `north`, `south` | degrees latitude | Required, -90 to 90 |
+| `north`, `south` | degrees latitude | Required, -90 to 90, `south` ≤ `north` |
 | `east`, `west` | degrees longitude | Required, -180 to 180. `west > east` means the box crosses the antimeridian |
 | | | The box spans at most 5° in each direction |
 
@@ -117,10 +136,30 @@ Not found (404) from `/events/{eventId}`. Unknown, draft, cancelled and non-posi
 same response, so it never reveals that an unpublished event exists:
 
 ```json
-{ "status": 404, "error": "Not Found", "message": "Event not found" }
+{ "timestamp": "2026-12-01T10:15:30Z", "status": 404, "error": "Not Found",
+  "message": "Event not found", "fieldErrors": null }
 ```
 
-The exact `fieldErrors` messages come from the validator; the examples above show the shape.
+Unauthenticated non-GET request (401), written by `RestAuthErrorHandlers`. An authenticated user without
+the required role gets the same shape with 403 and `"Access denied"`; no discovery path needs a role.
+
+```json
+{ "timestamp": "2026-12-01T10:15:30Z", "status": 401, "error": "Unauthorized",
+  "message": "Authentication failed", "fieldErrors": null }
+```
+
+Every error body has exactly the keys `timestamp`, `status`, `error`, `message`, `fieldErrors`
+(pinned in `DiscoveryApiContractTest`); `fieldErrors` is `null` when there are none. The exact
+`fieldErrors` messages come from the validator; the examples above show the shape. 429 is described under
+[Rate limits](#rate-limits).
+
+## Correlation ID
+
+Every response carries `X-Correlation-Id` (set by `CorrelationIdFilter`, which runs before security and
+rate limiting, so 401 and 429 responses have it too). A client may send its own value; it is reused only if
+it matches `^[A-Za-z0-9-]{8,64}$`, otherwise a random UUID is used. The header is allowed and exposed by
+CORS. The same ID is logged as MDC `correlationId` and travels to Kafka (see
+[kafka-contract.md](kafka-contract.md#correlation-id)).
 
 ## Routing (no API Gateway)
 
@@ -135,7 +174,7 @@ that backend directly.
 | `/api/v1/discovery/**` | GET | public (other methods need a JWT) |
 | `/ws` (`raincheque.realtime.endpoint`) | GET upgrade | public (other methods need a JWT) |
 | `/ws-sockjs` | all (SockJS uses POST xhr transports) | optional, off by default (`raincheque.realtime.sockjs-enabled`) |
-| `/v3/api-docs`, swagger | GET | dev only (disabled in `prod`) |
+| `/v3/api-docs/**`, `/swagger-ui/**`, `/swagger-ui.html` | GET | public; served in dev/local only (springdoc disabled in `prod`) |
 | everything else | | unchanged |
 
 The WebSocket permits are derived from `raincheque.realtime.endpoint` rather than hard-coded, so changing
@@ -163,9 +202,7 @@ image must be built with `VITE_API_BASE_URL` pointing at the deployed backend (s
 `APP_CORS_ALLOWED_ORIGINS` on the backend service to a comma-separated list, for example
 `https://app.example.co.za`. Without it the browser blocks the calls.
 
-**API docs.** `/swagger-ui.html` and `/v3/api-docs` are disabled in the `prod` profile.
-
-**Phase 6.** Rate limiting, maximum spatial bounds and correlation IDs are covered in Phase 6, not here.
+**API docs.** See [OpenAPI](#openapi-live-spec).
 
 **If a gateway or reverse proxy is added later.** Proxy `/api` and the WebSocket path (`/ws`) to the
 backend. The WebSocket location must pass the `Upgrade` and `Connection` headers and use an idle timeout of
@@ -210,4 +247,15 @@ Every discovery response carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`
 
 The client IP is the servlet remote address. In production `server.forward-headers-strategy=native` makes that the real client IP behind Render's proxy (see DEPLOYMENT.md). The `/api/v1/auth/**` limit (10 per minute) is separate and unchanged.
 
-Spatial caps, enforced by `LocationQueryValidator` on both search endpoints: bounds span at most 5° per axis, radius at most 50 km, `limit` clamped to 200, `category` at most 100 characters. `GET /events/{id}` takes no spatial input.
+With the limit disabled, the `X-RateLimit-*` headers are not sent. Tracking is capped at 10,000 IPs per limiter; when full, new IPs pass unlimited until windows expire.
+
+Spatial caps, enforced by `LocationQueryValidator` on both search endpoints. The numeric ones come from `LocationProperties` (`raincheque.location.*`, validated at startup, no env variables):
+
+| Property | Default | Rule |
+|---|---|---|
+| `max-bounds-span-degrees` | `5.0` | Max latitude span and max (antimeridian-aware) longitude span |
+| `max-radius-km` | `50` | `radiusMeters` must be ≤ this × 1000 |
+| `default-limit` | `100` | Used when `limit` is absent (must be ≤ `max-limit`) |
+| `max-limit` | `200` | Larger `limit` values are clamped |
+
+`category` is capped at 100 characters (fixed). `GET /events/{id}` takes no spatial input.

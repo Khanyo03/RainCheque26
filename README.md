@@ -37,7 +37,7 @@ RainCheque26/
 └── docs/                                 Project documentation
 ```
 
-See ARCHITECTURE.md for a detailed breakdown of the system design.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for a detailed breakdown of the system design. Map-based event discovery (Kafka, PostGIS, WebSocket): [docs/discovery/README.md](docs/discovery/README.md), which indexes the API, realtime and Kafka contracts.
 
 ## Prerequisites
 
@@ -54,7 +54,7 @@ The backend reads configuration from environment variables. Copy the template an
 cp .env.example .env
 ```
 
-Required variables (see `.env.example` for the full list):
+Required variables (full list, defaults and secrets policy: [docs/discovery/environment-variables.md](docs/discovery/environment-variables.md)):
 
 | Variable | Purpose |
 |----------|---------|
@@ -65,7 +65,9 @@ Required variables (see `.env.example` for the full list):
 | `SPRING_DATASOURCE_URL` | JDBC URL (production / PostgreSQL profile) |
 | `SPRING_DATASOURCE_USERNAME` | Database username (production) |
 | `SPRING_DATASOURCE_PASSWORD` | Database password (production) |
-| `POSTGRES_PASSWORD` | PostgreSQL password (docker-compose) |
+| `DB_PASSWORD` | Database password (`local` profile) |
+
+Docker Compose has its own template, `docker/.env.example` (see [docker/README.md](docker/README.md)).
 
 > Note: Spring Boot does not read `.env` files natively. Running through the VS Code launch configuration loads `.env` automatically. When running via Maven directly, export the variables in your shell first (see below).
 

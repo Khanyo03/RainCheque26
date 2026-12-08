@@ -1,3 +1,6 @@
+-- LEGACY (H2 era). Not used by Flyway, Docker Compose or any profile, and fails on PostgreSQL.
+-- The PostgreSQL schema comes from backend-spring/rain-cheque-backend/src/main/resources/db/migration/postgresql.
+-- Kept only for reference and database/reset-db.sql.
 -- H2 compatible schema - Fixed version
 -- Remove the CREATE ALIAS line - it's causing duplication
 

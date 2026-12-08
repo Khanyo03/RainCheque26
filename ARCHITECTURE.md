@@ -4,7 +4,7 @@ This document describes the technical design of the Rain Cheque event ticketing 
 
 ## System Overview
 
-Rain Cheque is a two-tier web application with a React single-page frontend and a Spring Boot REST backend, backed by a relational database and Redis. Payments are handled through a provider-agnostic abstraction that currently supports Stripe and Paystack.
+Rain Cheque is a two-tier web application with a React single-page frontend and a Spring Boot REST backend, backed by PostgreSQL (PostGIS for discovery) and, for map discovery, Kafka. Payments are handled through a provider-agnostic abstraction that currently supports Stripe and Paystack.
 
 ```
 ┌─────────────────┐     HTTPS/JSON      ┌──────────────────────┐
@@ -15,8 +15,8 @@ Rain Cheque is a two-tier web application with a React single-page frontend and 
                         ┌───────────────────────────┼───────────────────────────┐
                         │                           │                           │
                   ┌─────▼─────┐              ┌──────▼──────┐            ┌────────▼────────┐
-                  │ PostgreSQL│              │    Redis    │            │ Payment Provider │
-                  │  (JPA)    │              │ (rate limit)│            │ (Stripe/Paystack)│
+                  │ PostgreSQL│              │    Kafka    │            │ Payment Provider │
+                  │ (JPA, GIS)│              │ (lifecycle) │            │ (Stripe/Paystack)│
                   └───────────┘              └─────────────┘            └─────────────────┘
 ```
 
@@ -82,7 +82,8 @@ Authentication is stateless and token-based.
 
 - **Login/registration** issue a signed JWT (jjwt, `SPRING_SECURITY_JWT_SECRET`).
 - **JwtAuthenticationFilter** validates the bearer token on each request and populates the security context.
-- **RateLimitFilter** runs ahead of authentication to throttle requests.
+- **RateLimitFilter** runs ahead of authentication and throttles per client IP in memory: `/api/v1/auth/**` (10/min) and `/api/v1/discovery/**` (60/min).
+- **RestAuthErrorHandlers** return JSON errors: 401 when no valid credentials are presented, 403 when the role is insufficient.
 - **CustomUserDetailsService** loads users for the `DaoAuthenticationProvider`; passwords are hashed with BCrypt.
 - Sessions are `STATELESS`; CSRF is disabled (token-based API); CORS is restricted to configured origins.
 
@@ -92,8 +93,12 @@ Authentication is stateless and token-based.
 |--------------|--------|
 | `/api/v1/auth/**` | Public |
 | `/api/v1/events/**` | Public |
+| `GET /api/v1/discovery/**` | Public |
+| `GET /ws`, `GET /ws/**` (`raincheque.realtime.endpoint`) | Public (WebSocket handshake) |
+| `GET /v3/api-docs/**`, `/swagger-ui/**`, `/swagger-ui.html` | Public (springdoc disabled in `prod`) |
 | `/uploads/**` | Public |
 | `/actuator/health/**` | Public |
+| `/actuator/**` (other) | `ADMIN` |
 | `/api/v1/payments/webhook/**` | Public (signature-verified) |
 | `/api/v1/payments/*/refund` | `ADMIN` |
 | `/api/v1/payments/**` | Authenticated |
@@ -131,8 +136,9 @@ PaymentService  ──>  PaymentProviderFactory  ──>  PaymentProvider (inter
 ## Data Layer and Profiles
 
 - **dev** — in-memory H2 (`create-drop`), seeded from `data.sql` on startup; H2 console enabled. Mail and Redis health indicators are disabled for local convenience.
-- **prod** — PostgreSQL via `SPRING_DATASOURCE_*`; used by the Docker/Kubernetes deployments.
-- Flyway is present as a dependency but disabled; schema is managed by Hibernate DDL in dev and by the SQL scripts in `database/` for containerized runs.
+- **local** — PostgreSQL with PostGIS plus Kafka; Flyway applies the migrations and the local seed (V2); discovery, Kafka and realtime are on.
+- **prod** — PostgreSQL via `SPRING_DATASOURCE_*`; used by the Docker/Kubernetes deployments. Flyway applies `db/migration/postgresql` (no seed) and Hibernate only validates the schema.
+- Flyway is off in `dev`, where Hibernate creates the H2 schema. See [docs/discovery/startup.md](docs/discovery/startup.md).
 - Some columns (event metadata, venue metadata, booking seat numbers, ticket tier benefits) use native JSON storage.
 
 ## Frontend Architecture
@@ -156,7 +162,11 @@ Home, Events, Event Detail, Login, Register, Dashboard, Tickets, Profile, Admin 
 
 ### Discovery Module and Routing
 
-The map-based event discovery feature lives in the same Spring Boot application as the rest of the backend (a modular monolith). Its public read endpoints are under `GET /api/v1/discovery/**` and are permitted in `SecurityConfig`. There is no API Gateway: the frontend calls the backend directly using `VITE_API_BASE_URL`, nginx only serves the SPA, and CORS is controlled by `app.cors.allowed-origins`. See `docs/discovery/discovery-api.md` for details.
+The map-based event discovery feature lives in the same Spring Boot application as the rest of the backend (a modular monolith). Event changes go through a transactional outbox (`event_outbox`) to Kafka topic `raincheque.events.lifecycle.v1`; a consumer projects them into the PostGIS table `event_location`; after each committed change the backend broadcasts a STOMP message on `/topic/discovery/events` (endpoint `/ws`). The map reads snapshots from the public `GET /api/v1/discovery/**` endpoints and applies the live messages on top.
+
+Packages: `messaging` (outbox, relay, topics), `location` (consumer, projection, query validation), `discovery` (REST API), `realtime` (STOMP), `observability` (correlation ID, Kafka health). Each part is behind a flag (`RAINCHEQUE_KAFKA_ENABLED`, `RAINCHEQUE_LOCATION_ENABLED`, `RAINCHEQUE_REALTIME_ENABLED`), all off in `dev` and on in `local`.
+
+There is no API Gateway: the frontend calls the backend directly using `VITE_API_BASE_URL`, nginx only serves the SPA, and CORS is controlled by `app.cors.allowed-origins`. Flow diagram, package map, flags and contracts: [docs/discovery/README.md](docs/discovery/README.md).
 
 ## Request Flow: Ticket Purchase (illustrative)
 
@@ -181,5 +191,6 @@ The map-based event discovery feature lives in the same Spring Boot application 
 
 - **Configuration** is environment-variable driven; secrets are never hardcoded and are supplied via `.env`, Docker environment, or Kubernetes secrets.
 - **Observability** is exposed through Spring Actuator health endpoints, consumed by container/orchestrator health checks.
-- **Rate limiting** is enforced by a servlet filter ahead of authentication.
+- **Rate limiting** is enforced by an in-memory servlet filter ahead of authentication (per instance); WebSocket sessions are capped at 5 per IP.
+- **Correlation IDs** (`X-Correlation-Id`) are assigned to every request, logged, and carried through the outbox to Kafka.
 - **Error sanitization** in payment providers strips secret keys and internal identifiers from error messages before they surface.

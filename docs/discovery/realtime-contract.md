@@ -1,6 +1,6 @@
-# Real-time discovery contract (Phase 5)
+# Real-time discovery contract
 
-The backend pushes public map changes to browsers so markers update without a page refresh. The channel is public and read-only. It is a hint to update the map. The REST snapshot (`/api/discovery/...`) stays the source of truth.
+The backend pushes public map changes to browsers so markers update without a page refresh. The channel is public and read-only. It is a hint to update the map. The REST snapshot (`/api/v1/discovery/...`, see [discovery-api.md](discovery-api.md)) stays the source of truth. Architecture overview: [README.md](README.md).
 
 ## Endpoint and topic
 
@@ -39,9 +39,10 @@ An origin must pass both. Keep `raincheque.realtime.allowed-origins` a subset of
 | Send time limit per message | 10 s |
 | Time to first STOMP frame after the socket opens | 30 s |
 
-Per-IP connection limits and rate limiting are not applied here. `RateLimitFilter` covers only `/api/v1/auth/**`. Connection limits are planned for Phase 6.
-| Heartbeat | 10000 ms (`raincheque.realtime.heartbeat-ms`) |
-| Allowed origins | `raincheque.realtime.allowed-origins`, set in `application.yml` to `app.cors.allowed-origins` |
+| Broker heartbeat (outgoing and expected incoming) | 10000 ms (`raincheque.realtime.heartbeat-ms`) |
+| Concurrent sessions per client IP | 5. See [Connection limit](#connection-limit) |
+
+The REST rate limit (`RateLimitFilter`) does not apply to the WebSocket path; the per-IP connection limit does.
 
 ## Enabling
 
@@ -52,6 +53,8 @@ Per-IP connection limits and rate limiting are not applied here. `RateLimitFilte
 | `raincheque.realtime.topic` | none | `/topic/discovery/events` | Topic, must start with `/topic/`. |
 | `raincheque.realtime.allowed-origins` | none | `app.cors.allowed-origins` | Origins allowed to connect. |
 | `raincheque.realtime.heartbeat-ms` | none | `10000` | STOMP heartbeat. |
+| `raincheque.realtime.sockjs-enabled` | `RAINCHEQUE_REALTIME_SOCKJS_ENABLED` | `false` | Adds the SockJS endpoint `<endpoint>-sockjs`. |
+| `raincheque.ratelimit.websocket.max-connections-per-ip` | `RAINCHEQUE_RATELIMIT_WS_MAX_CONNECTIONS_PER_IP` | `5` | Concurrent sessions per client IP (minimum 1). |
 
 ## Message
 

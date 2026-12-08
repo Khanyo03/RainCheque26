@@ -54,10 +54,23 @@ The repository `.env` contains real-looking JWT, QR, database, and Paystack valu
 - Populate production secrets via `k8s/secrets.yml` (currently placeholders) or the host's secret store — never in the repository.
 
 ### 5. Production database and schema
-`ddl-auto: validate` means Hibernate checks the schema but does not create it. Production therefore needs:
-- A managed PostgreSQL instance.
-- The schema applied from `database/init/01-schema.sql` (Flyway is disabled).
-- The test seed `database/init/02-seed-data.sql` kept out of production.
+The `prod` profile runs Flyway on startup with `locations: classpath:db/migration/postgresql` (V1 schema, V3–V5 PostGIS projection, indexes, outbox `correlation_id`). Hibernate then runs `ddl-auto: validate` against that schema. The local seed data (`db/seed/postgresql/V2__seed_reference_data.sql`) is not in the prod location, so it is never applied. `flyway clean` is disabled.
+
+Production needs:
+- A managed PostgreSQL instance with PostGIS available. V3 runs `CREATE EXTENSION IF NOT EXISTS postgis`, so the database user needs permission to create it, or a superuser must create it beforehand.
+- **Empty database:** nothing else. The first start applies V1, V3, V4, V5 (V2 is absent from prod by design; Flyway does not require contiguous versions).
+- **Existing database without `flyway_schema_history`** (created by hand or by Hibernate): on the first start only, set `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` and `SPRING_FLYWAY_BASELINE_VERSION` to the last migration whose changes are already present, then remove both variables:
+
+  | Existing schema has | Baseline version | Flyway then applies |
+  |---|---|---|
+  | Core tables only (no `event_location`) | `2` | V3, V4, V5 |
+  | `event_location` + `idx_event_location_geo`, no `idx_event_location_geom` | `3` | V4, V5 |
+  | V4 index, no `event_outbox.correlation_id` | `4` | V5 |
+  | `event_outbox.correlation_id` (V5 applied by hand) | `5` | nothing |
+
+  The core tables must match V1 (and the JPA entities), otherwise `ddl-auto: validate` fails on startup. Take a backup first.
+- **Rollback:** set `SPRING_FLYWAY_ENABLED=false` to return to the previous behaviour (no migrations on startup); the schema must then be kept current by hand from the files in `db/migration/postgresql`. Flyway does not undo applied migrations.
+- `database/init/01-schema.sql` and `02-seed-data.sql` are legacy H2-era files. Do not apply them to PostgreSQL.
 
 ### 6. Real-money payments
 - Switch to Paystack **live** API keys.
@@ -72,7 +85,7 @@ Ticket emails currently target `localhost:25`. Production needs a real SMTP prov
 The production frontend image must be built with `VITE_API_BASE_URL=https://<your-domain>.co.za/api/v1`.
 
 #### Frontend build args (Docker / Render)
-Vite inlines `VITE_*` values at build time, so they must be supplied when the image is built, not at runtime. `frontend/RAIN-CHEQUE/Dockerfile` accepts these build args: `VITE_API_BASE_URL`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID`, `VITE_MAP_DEFAULT_LAT`, `VITE_MAP_DEFAULT_LNG`, `VITE_MAP_DEFAULT_ZOOM`, `VITE_PLACES_ENABLED`, `VITE_REALTIME_ENABLED`, `VITE_REALTIME_URL`. On Render, set them as environment variables on the Docker service (Render passes them to the build as build args). Unset values fall back to defaults. Without a maps key the discovery page shows "Maps key not configured".
+Vite inlines `VITE_*` values at build time, so they must be supplied when the image is built, not at runtime. `frontend/RAIN-CHEQUE/Dockerfile` accepts these build args: `VITE_API_BASE_URL`, `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID`, `VITE_MAP_DEFAULT_LAT`, `VITE_MAP_DEFAULT_LNG`, `VITE_MAP_DEFAULT_ZOOM`, `VITE_PLACES_ENABLED`, `VITE_REALTIME_ENABLED`, `VITE_REALTIME_URL`. On Render, set them as environment variables on the Docker service (Render passes them to the build as build args). Unset values fall back to defaults (all variables: [docs/discovery/environment-variables.md](docs/discovery/environment-variables.md)). Without a maps key the discovery page shows "Maps key not configured".
 
 The Maps key is a public browser key. Restrict it by HTTP referrer (including the deployed origin) and to the Maps JavaScript API (plus Places API (New) if `VITE_PLACES_ENABLED=true`). Use a real Map ID in production instead of the `DEMO_MAP_ID` fallback. Full setup, quotas, rotation and verification steps: [docs/discovery/google-maps-key.md](docs/discovery/google-maps-key.md).
 
@@ -106,7 +119,7 @@ Unauthenticated requests to protected routes now return **401** (previously 403)
 3. Add a TLS-terminating reverse proxy (Caddy or Traefik, or nginx + certbot).
 4. Create a production `.env` on the host (not in git) with real secrets and live Paystack keys.
 5. Set the production CORS origin and `VITE_API_BASE_URL`.
-6. Provision PostgreSQL; apply `01-schema.sql`; exclude test seed data.
+6. Provision PostgreSQL with PostGIS; Flyway creates the schema on first start (see section 5 for existing databases).
 7. Configure SMTP for ticket email.
 8. `docker compose up -d --build`; verify `/actuator/health`.
 9. Configure Paystack webhook/callback URLs; test a live transaction.
@@ -117,7 +130,7 @@ Unauthenticated requests to protected routes now return **401** (previously 403)
 3. Update `k8s/ingress.yml` with the real host and a TLS section; install cert-manager for Let's Encrypt.
 4. Fill `k8s/secrets.yml` with real secrets and live Paystack keys.
 5. Set the production CORS origin; build the frontend image with the correct `VITE_API_BASE_URL`.
-6. Apply `01-schema.sql` to the managed database; exclude test seed data.
+6. Make PostGIS available on the managed database; Flyway creates the schema on first start (see section 5 for existing databases).
 7. Configure SMTP for ticket email.
 8. Add liveness/readiness probes to the deployments if not already present.
 9. `kubectl apply` the manifests; verify health and a live Paystack transaction.
@@ -125,9 +138,9 @@ Unauthenticated requests to protected routes now return **401** (previously 403)
 ### Option C — PaaS
 1. Create backend and frontend services on the platform; attach a managed PostgreSQL add-on.
 2. Register the `.co.za` domain; configure it on the platform (TLS usually automatic).
-3. Set environment variables/secrets in the platform dashboard (JWT, QR, DB, live Paystack keys, CORS origin).
+3. Set environment variables/secrets in the platform dashboard (JWT, QR, DB, live Paystack keys, CORS origin). Full list: [docs/discovery/environment-variables.md](docs/discovery/environment-variables.md).
 4. Build the frontend with the correct `VITE_API_BASE_URL`.
-5. Apply `01-schema.sql`; exclude test seed data.
+5. Make PostGIS available; Flyway creates the schema on first start (see section 5 for existing databases).
 6. Configure SMTP for ticket email.
 7. Deploy; verify health and a live Paystack transaction.
 

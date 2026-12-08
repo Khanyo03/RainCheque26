@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.within;
 @JdbcTest(properties = {
         "raincheque.location.enabled=true",
         "spring.flyway.enabled=true",
-        "spring.flyway.locations=classpath:db/migration/postgresql",
+        "spring.flyway.locations=classpath:db/migration/postgresql,classpath:db/seed/postgresql",
         "spring.flyway.baseline-on-migrate=false",
         "spring.sql.init.mode=never"
 })
@@ -87,7 +87,7 @@ class JdbcEventLocationRepositoryContainerTest {
         // Every V<n>__*.sql on the classpath, in version order, so a new migration does not break this test.
         List<String> expected = java.util.Arrays.stream(
                         new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
-                                .getResources("classpath*:db/migration/postgresql/V*__*.sql"))
+                                .getResources("classpath*:db/*/postgresql/V*__*.sql"))
                 .map(r -> r.getFilename().substring(1, r.getFilename().indexOf("__")))
                 .distinct()
                 .sorted(java.util.Comparator.comparing(java.math.BigInteger::new))
