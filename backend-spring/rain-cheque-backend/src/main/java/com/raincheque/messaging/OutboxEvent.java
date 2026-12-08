@@ -45,4 +45,8 @@ public class OutboxEvent {
 
     @Column(name = "last_error", length = 1000)
     private String lastError;
+
+    /** Correlation ID of the request that produced this row (nullable; validated before storage). */
+    @Column(name = "correlation_id", length = 64)
+    private String correlationId;
 }

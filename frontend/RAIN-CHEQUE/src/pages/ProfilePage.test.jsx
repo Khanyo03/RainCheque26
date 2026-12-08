@@ -212,7 +212,23 @@ describe('ProfilePage', () => {
       expect(stored.fullName).toBe('Jane Updated');
       expect(stored.email).toBe('jane@example.com');
       expect(stored.role).toBe('ADMIN');
-      expect(stored.phone).toBe('');
+      // Privacy F-4: phone is no longer cached (previously stored as '').
+      expect(stored).not.toHaveProperty('phone');
+    });
+
+    it('does not cache a typed phone number or keep a legacy one (privacy F-4)', async () => {
+      const user = { id: 3, fullName: 'Jane Smith', email: 'jane@example.com', role: 'USER', phoneNumber: '+27 82 000' };
+      localStorage.setItem('user', JSON.stringify(user));
+      renderProfilePage();
+
+      const phoneInput = document.querySelector('input[name="phone"]');
+      expect(phoneInput.value).toBe('');
+      await userEvent.type(phoneInput, '0821234567');
+      await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+      const raw = localStorage.getItem('user');
+      expect(raw).not.toMatch(/phone|0821234567|\+27 82 000/i);
+      expect(JSON.parse(raw)).toEqual({ id: 3, fullName: 'Jane Smith', email: 'jane@example.com', role: 'USER' });
     });
 
     it('does not update localStorage when validation fails', async () => {

@@ -90,14 +90,14 @@ class PaymentSecurityIntegrationTest {
             mockMvc.perform(post("/api/v1/payments/checkout")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(requestBody))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isUnauthorized());
         }
 
         @Test
-        @DisplayName("GET /api/v1/payments/1 returns 401/403 when unauthenticated")
+        @DisplayName("GET /api/v1/payments/1 returns 401 when unauthenticated")
         void getPaymentStatus_unauthenticated_returnsForbidden() throws Exception {
             mockMvc.perform(get("/api/v1/payments/1"))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isUnauthorized());
         }
 
         @Test
@@ -113,14 +113,14 @@ class PaymentSecurityIntegrationTest {
             mockMvc.perform(post("/api/v1/payments/1/refund")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(requestBody))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isUnauthorized());
         }
 
         @Test
-        @DisplayName("POST /api/v1/payments/1/cancel returns 401/403 when unauthenticated")
+        @DisplayName("POST /api/v1/payments/1/cancel returns 401 when unauthenticated")
         void cancel_unauthenticated_returnsForbidden() throws Exception {
             mockMvc.perform(post("/api/v1/payments/1/cancel"))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isUnauthorized());
         }
     }
 

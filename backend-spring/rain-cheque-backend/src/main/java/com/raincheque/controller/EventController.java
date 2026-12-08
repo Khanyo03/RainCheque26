@@ -3,6 +3,7 @@ package com.raincheque.controller;
 import com.raincheque.dto.EventResponse;
 import com.raincheque.entity.Event;
 import com.raincheque.service.EventService;
+import com.raincheque.service.TicketAvailabilityPolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
@@ -11,12 +12,21 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.stream.Collectors;
 
+/**
+ * Public (permitAll) event endpoints. Every endpoint returns PUBLISHED events only and uses
+ * the public mapping (tier availability status, no exact stock counts).
+ */
 @RestController
 @RequestMapping("/api/v1/events")
 @RequiredArgsConstructor
 public class EventController {
     
     private final EventService eventService;
+    private final TicketAvailabilityPolicy availabilityPolicy;
+
+    private EventResponse toPublic(Event event) {
+        return eventService.mapToPublicResponse(event, availabilityPolicy);
+    }
     
     @GetMapping
     public ResponseEntity<Page<EventResponse>> getEvents(
@@ -29,30 +39,24 @@ public class EventController {
         } else {
             events = eventService.getPublishedEvents(page, size);
         }
-        Page<EventResponse> response = events.map(eventService::mapToResponse);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(events.map(this::toPublic));
     }
     
     @GetMapping("/upcoming")
     public ResponseEntity<List<EventResponse>> getUpcomingEvents(
             @RequestParam(defaultValue = "6") int limit) {
         List<Event> events = eventService.getUpcomingEvents(limit);
-        List<EventResponse> response = events.stream()
-                .map(eventService::mapToResponse)
-                .collect(Collectors.toList());
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(events.stream().map(this::toPublic).collect(Collectors.toList()));
     }
     
     @GetMapping("/categories")
     public ResponseEntity<List<String>> getCategories() {
-        List<String> categories = eventService.getPublishedCategories();
-        return ResponseEntity.ok(categories);
+        return ResponseEntity.ok(eventService.getPublishedCategories());
     }
     
     @GetMapping("/{id}")
     public ResponseEntity<EventResponse> getEvent(@PathVariable Long id) {
-        Event event = eventService.getEventById(id);
-        return ResponseEntity.ok(eventService.mapToResponse(event));
+        return ResponseEntity.ok(toPublic(eventService.getPublishedEventById(id)));
     }
     
     @GetMapping("/search")
@@ -61,7 +65,6 @@ public class EventController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
         Page<Event> events = eventService.searchEvents(q, page, size);
-        Page<EventResponse> response = events.map(eventService::mapToResponse);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(events.map(this::toPublic));
     }
 }

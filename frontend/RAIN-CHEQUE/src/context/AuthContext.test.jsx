@@ -112,6 +112,33 @@ describe('AuthContext', () => {
       expect(storedUser).toEqual({ id: 1, email: 'test@example.com' });
     });
 
+    it('never caches phone numbers or other extra fields (privacy F-4)', async () => {
+      renderWithAuth();
+      await act(async () => {
+        authValues.login('t', { id: 2, email: 'a@b.co', fullName: 'A B', role: 'USER', phoneNumber: '+27 1', phone: '+27 2', token: 'x' });
+      });
+      const stored = JSON.parse(localStorage.getItem('user'));
+      expect(stored).toEqual({ id: 2, email: 'a@b.co', fullName: 'A B', role: 'USER' });
+      expect(localStorage.getItem('user')).not.toMatch(/phone/i);
+    });
+  });
+
+  describe('cache migration on load (privacy F-4)', () => {
+    it('strips phone/phoneNumber from an existing cached user', () => {
+      localStorage.setItem('token', 'existing-token');
+      localStorage.setItem('user', JSON.stringify({ id: 1, email: 'u@t.com', fullName: 'U', role: 'ADMIN', phone: '1', phoneNumber: '2' }));
+      renderWithAuth();
+      expect(JSON.parse(localStorage.getItem('user'))).toEqual({ id: 1, email: 'u@t.com', fullName: 'U', role: 'ADMIN' });
+      expect(authValues.user).toEqual({ id: 1, email: 'u@t.com', fullName: 'U', role: 'ADMIN' });
+    });
+
+    it('leaves invalid JSON alone and yields no user', () => {
+      localStorage.setItem('user', 'not-json{');
+      renderWithAuth();
+      expect(authValues.user).toBeNull();
+      expect(localStorage.getItem('user')).toBe('not-json{');
+    });
+
     it('exposes token and user in context after login', async () => {
       renderWithAuth();
 

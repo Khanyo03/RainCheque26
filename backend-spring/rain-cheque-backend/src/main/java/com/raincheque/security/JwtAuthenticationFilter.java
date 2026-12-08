@@ -67,7 +67,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 
                 if (optionalUser.isEmpty()) {
                     // User not found for valid JWT - skip setting authentication
-                    log.warn("JWT valid but user not found in database: {}", userEmail);
+                    log.debug("JWT subject not found in database; continuing unauthenticated");
                     filterChain.doFilter(request, response);
                     return;
                 }
@@ -101,11 +101,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     // Set authentication in context
                     SecurityContextHolder.getContext().setAuthentication(authToken);
                     
-                    log.debug("User authenticated: {}", userEmail);
+                    log.debug("JWT accepted for user id {}", user.getId());
+                } else {
+                    // Wrong token_type (e.g. a refresh token used as Bearer) or subject mismatch.
+                    log.debug("JWT rejected: not a valid access token");
                 }
             }
+        } catch (io.jsonwebtoken.JwtException | IllegalArgumentException e) {
+            // Client-supplied bad/expired token: expected noise, never log the token or message (may echo input).
+            log.debug("JWT rejected: {}", e.getClass().getSimpleName());
         } catch (Exception e) {
-            log.error("JWT Authentication failed: {}", e.getMessage());
+            log.warn("JWT authentication error: {}", e.getClass().getSimpleName());
         }
         
         filterChain.doFilter(request, response);

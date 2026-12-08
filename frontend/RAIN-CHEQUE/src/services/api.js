@@ -11,9 +11,24 @@ const api = axios.create({
   timeout: 10000,
 });
 
-// Request interceptor to add token
+export const CORRELATION_HEADER = 'X-Correlation-Id';
+
+/** Returns a UUID for the X-Correlation-Id header (crypto.randomUUID with a fallback). */
+export function newCorrelationId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+// Request interceptor to add the correlation ID and token
 api.interceptors.request.use(
   (config) => {
+    config.headers = config.headers || {};
+    config.headers[CORRELATION_HEADER] = newCorrelationId();
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;

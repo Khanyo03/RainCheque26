@@ -20,26 +20,48 @@ export function boundsToObject(bounds) {
   };
 }
 
-// Load failures that APIProvider reports through its status:
-//  - FAILED: the script could not be loaded (network, blocked, bad URL).
-//  - AUTH_FAILURE: Google called gm_authFailure (invalid key, billing, restrictions).
-// LIMITATION: a referrer-restricted or otherwise rejected key frequently loads
-// the script fine and only paints Google's own error overlay inside the map
-// canvas. Not every such case reaches AUTH_FAILURE, so this state cannot catch
-// all bad-key situations.
-const FAILED_STATUSES = ['FAILED', 'AUTH_FAILURE'];
-
+// Load failures:
+//  - FAILED (APIProvider status): the script could not be loaded (network,
+//    blocked, bad URL).
+//  - Key rejected: Google calls the global window.gm_authFailure (wrong
+//    referrer, API not enabled on the key, billing). @vis.gl/react-google-maps
+//    1.10 declares an AUTH_FAILURE status but never sets it (it installs no
+//    gm_authFailure handler), so useGmAuthFailure below installs one.
 export const DISCOVERY_MAP_ID = 'discovery-map';
 
 export const MAP_ERROR_MESSAGE = 'Map failed to load. Check the Google Maps key restrictions.';
+export const MAP_AUTH_ERROR_MESSAGE =
+  "Map unavailable: the Google Maps key was rejected for this site. Check the key's HTTP referrer and API restrictions.";
 
-const MapLoadError = () => (
+// Installs window.gm_authFailure while mounted. Chains any handler that was
+// already there and restores it on unmount. Never touches the key value.
+export function useGmAuthFailure() {
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const previous = window.gm_authFailure;
+    const handler = () => {
+      setFailed(true);
+      if (typeof previous === 'function') previous();
+    };
+    window.gm_authFailure = handler;
+    return () => {
+      if (window.gm_authFailure === handler) {
+        if (previous === undefined) delete window.gm_authFailure;
+        else window.gm_authFailure = previous;
+      }
+    };
+  }, []);
+  return failed;
+}
+
+const MapLoadError = ({ message = MAP_ERROR_MESSAGE }) => (
   <div
     role="alert"
     className="flex h-full min-h-[60vh] flex-col items-center justify-center gap-4 p-6 text-center"
   >
     <AlertTriangle className="w-12 h-12 text-red-700" aria-hidden="true" />
-    <p className="font-display uppercase tracking-tight text-lg">{MAP_ERROR_MESSAGE}</p>
+    <p className="font-display uppercase tracking-tight text-lg">{message}</p>
     <Link
       to="/events"
       className="inline-flex items-center justify-center border-4 border-black bg-red-700 px-5 py-2 font-display uppercase tracking-tight text-sm text-white shadow-brutal transition-transform duration-100 hover:-translate-x-[2px] hover:-translate-y-[2px] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
@@ -52,7 +74,9 @@ const MapLoadError = () => (
 // Must render inside <APIProvider> to read the loading status.
 const MapOrError = ({ mapsConfig, onBoundsChanged, items, onMarkerClick, selectedId, children }) => {
   const status = useApiLoadingStatus();
-  if (FAILED_STATUSES.includes(status)) return <MapLoadError />;
+  const authFailed = useGmAuthFailure();
+  if (authFailed || status === 'AUTH_FAILURE') return <MapLoadError message={MAP_AUTH_ERROR_MESSAGE} />;
+  if (status === 'FAILED') return <MapLoadError />;
 
   const handleIdle = (event) => {
     if (!onBoundsChanged) return;

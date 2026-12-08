@@ -74,19 +74,19 @@ class SecurityFilterChainIntegrationTest {
     // should get 401 because anyRequest().authenticated() is the catchall.
 
     @Test
-    @DisplayName("POST /api/v1/simple-auth/login returns 403 when unauthenticated")
+    @DisplayName("POST /api/v1/simple-auth/login returns 401 when unauthenticated")
     void simpleAuthLogin_unauthenticated_returns401() throws Exception {
         mockMvc.perform(post("/api/v1/simple-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"test@example.com\",\"password\":\"test123\"}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("GET /api/v1/simple-auth/login returns 403 when unauthenticated")
+    @DisplayName("GET /api/v1/simple-auth/login returns 401 when unauthenticated")
     void simpleAuthLogin_get_unauthenticated_returns401() throws Exception {
         mockMvc.perform(get("/api/v1/simple-auth/login"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     // ===================== Requirement 3.1 =====================
@@ -102,7 +102,7 @@ class SecurityFilterChainIntegrationTest {
         mockMvc.perform(post("/api/v1/test/check-login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"test@example.com\",\"password\":\"test123\"}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -110,7 +110,7 @@ class SecurityFilterChainIntegrationTest {
     void testCreateUser_unauthenticated_returns401() throws Exception {
         mockMvc.perform(post("/api/v1/test/create-test-user")
                         .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     // ===================== Requirement 18.4 =====================
@@ -165,18 +165,18 @@ class SecurityFilterChainIntegrationTest {
     }
 
     @Test
-    @DisplayName("Request without JWT to protected endpoint returns 403")
+    @DisplayName("Request without JWT to protected endpoint returns 401")
     void noJwt_protectedEndpoint_returns401() throws Exception {
         mockMvc.perform(get("/api/v1/tickets"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("Request with invalid JWT to protected endpoint returns 403")
+    @DisplayName("Request with invalid JWT to protected endpoint returns 401")
     void invalidJwt_protectedEndpoint_returns401() throws Exception {
         mockMvc.perform(get("/api/v1/tickets")
                         .header("Authorization", "Bearer invalid.jwt.token"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     // ===================== Verify permitted endpoints =====================

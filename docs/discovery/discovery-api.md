@@ -128,6 +128,20 @@ The exact `fieldErrors` messages come from the validator; the examples above sho
 none was added. The discovery endpoints are part of the Spring Boot backend, and the React frontend calls
 that backend directly.
 
+**Route table**
+
+| Route | Method | Auth |
+|---|---|---|
+| `/api/v1/discovery/**` | GET | public (other methods need a JWT) |
+| `/ws` (`raincheque.realtime.endpoint`) | GET upgrade | public (other methods need a JWT) |
+| `/ws-sockjs` | all (SockJS uses POST xhr transports) | optional, off by default (`raincheque.realtime.sockjs-enabled`) |
+| `/v3/api-docs`, swagger | GET | dev only (disabled in `prod`) |
+| everything else | | unchanged |
+
+The WebSocket permits are derived from `raincheque.realtime.endpoint` rather than hard-coded, so changing
+the endpoint moves the permit with it and the old `/ws` path is no longer public. The endpoint is
+validated at startup (leading `/`, literal segments only, not under `/api`). See `realtime-contract.md`.
+
 **What routes the discovery endpoints**
 
 - `SecurityConfig` permits `GET /api/v1/discovery/**` without authentication.
@@ -153,6 +167,47 @@ image must be built with `VITE_API_BASE_URL` pointing at the deployed backend (s
 
 **Phase 6.** Rate limiting, maximum spatial bounds and correlation IDs are covered in Phase 6, not here.
 
-**If a gateway is added later.** Only the `/api/v1/discovery/**` route needs forwarding to the backend,
-plus the WebSocket path introduced in Phase 5. The gateway origin would then replace the backend origin in
-`VITE_API_BASE_URL`, and CORS would move to the gateway or stay on the backend.
+**If a gateway or reverse proxy is added later.** Proxy `/api` and the WebSocket path (`/ws`) to the
+backend. The WebSocket location must pass the `Upgrade` and `Connection` headers and use an idle timeout of
+at least 60 s, well above the 10 s STOMP heartbeat, or the proxy will drop idle sockets. The proxy origin
+then replaces the backend origin in `VITE_API_BASE_URL`, and CORS moves to the proxy or stays on the
+backend. Example nginx snippet (documentation only; the shipped `nginx.conf` is unchanged):
+
+```nginx
+location /api/ {
+    proxy_pass http://backend:8081;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location = /ws {
+    proxy_pass http://backend:8081;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 75s;
+    proxy_send_timeout 75s;
+}
+```
+
+## Rate limits
+
+All `/api/v1/discovery/**` endpoints share one per-client-IP limit: **60 requests per minute** (fixed one-minute window, in memory, per backend instance).
+
+| Property | Default | Meaning |
+|---|---|---|
+| `raincheque.ratelimit.discovery.enabled` (`RAINCHEQUE_RATELIMIT_DISCOVERY_ENABLED`) | `true` | Switch for the discovery limit |
+| `raincheque.ratelimit.discovery.requests-per-minute` (`RAINCHEQUE_RATELIMIT_DISCOVERY_RPM`) | `60` | Requests allowed per IP per window |
+
+Every discovery response carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Over the limit the server returns **429** with `Retry-After` (seconds until the window resets) and the standard error body:
+
+```json
+{"timestamp":"2026-12-01T10:15:30Z","status":429,"error":"Too Many Requests",
+ "message":"Too many requests. Please try again shortly.","fieldErrors":null}
+```
+
+The client IP is the servlet remote address. In production `server.forward-headers-strategy=native` makes that the real client IP behind Render's proxy (see DEPLOYMENT.md). The `/api/v1/auth/**` limit (10 per minute) is separate and unchanged.
+
+Spatial caps, enforced by `LocationQueryValidator` on both search endpoints: bounds span at most 5° per axis, radius at most 50 km, `limit` clamped to 200, `category` at most 100 characters. `GET /events/{id}` takes no spatial input.

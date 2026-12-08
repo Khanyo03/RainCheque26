@@ -1,5 +1,6 @@
 package com.raincheque.service;
 
+import com.raincheque.observability.LogMasking;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,10 +36,10 @@ public class EmailService {
             }
             
             mailSender.send(message);
-            log.info("Email sent successfully to: {}", to);
+            log.info("Email sent successfully to: {}", LogMasking.maskEmail(to));
             
         } catch (MessagingException e) {
-            log.error("Failed to send email to: {}", to, e);
+            log.error("Failed to send email to: {}", LogMasking.maskEmail(to), e);
             throw new RuntimeException("Failed to send email", e);
         }
     }

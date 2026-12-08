@@ -61,6 +61,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
                 "raincheque.kafka.enabled=false",
                 "raincheque.location.enabled=false",
                 "raincheque.realtime.enabled=true",
+                // Some tests leave sessions open until the client stops; the cap has its own test class.
+                "raincheque.ratelimit.websocket.max-connections-per-ip=100",
                 "raincheque.realtime.allowed-origins=http://allowed.example",
                 "app.cors.allowed-origins=http://allowed.example",
                 "payment.default-provider=STRIPE",
@@ -366,8 +368,9 @@ class RealtimeWebSocketIntegrationTest {
     }
 
     @Test
-    void sockJsInfoIsNotBlockedBySecurity() {
+    void sockJsEndpointIsAbsentByDefault() {
+        // SockJS is opt-in (raincheque.realtime.sockjs-enabled=false), so neither permit nor handler exists.
         ResponseEntity<String> response = rest.getForEntity("/ws-sockjs/info", String.class);
-        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isIn(401, 403, 404);
     }
 }

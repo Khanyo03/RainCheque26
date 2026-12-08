@@ -13,6 +13,8 @@ The discovery page can show a "Search location" box in the filters sidebar. It i
 3. In the key's **API restrictions**, allow both **Maps JavaScript API** and **Places API (New)**.
 4. Restart the Vite dev server.
 
+Key restrictions (referrers, APIs, quotas, rotation) are described in [google-maps-key.md](google-maps-key.md).
+
 The box renders only when a key is configured and `VITE_PLACES_ENABLED` is exactly `true`.
 
 ## Behaviour

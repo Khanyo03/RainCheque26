@@ -58,4 +58,27 @@ class RealtimePropertiesTest {
         runner.withPropertyValues("raincheque.realtime.endpoint=ws")
                 .run(ctx -> assertThat(ctx).hasFailed());
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "/", "/ws/", "/ws/**", "/*", "/ws*", "/{x}", "/a//b", "/ws socket",
+            "/api", "/api/ws", "/api/v1/discovery"})
+    void endpointsUnsafeForSecurityPermitsFailStartup(String endpoint) {
+        runner.withPropertyValues("raincheque.realtime.endpoint=" + endpoint)
+                .run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/ws", "/live", "/rt/v1.socket", "/apix"})
+    void literalEndpointsOutsideApiAreAccepted(String endpoint) {
+        runner.withPropertyValues("raincheque.realtime.endpoint=" + endpoint)
+                .run(ctx -> assertThat(ctx.getBean(RealtimeProperties.class).getEndpoint()).isEqualTo(endpoint));
+    }
+
+    @Test
+    void sockJsIsOffByDefault() {
+        runner.run(ctx -> assertThat(ctx.getBean(RealtimeProperties.class).isSockjsEnabled()).isFalse());
+        runner.withPropertyValues("raincheque.realtime.sockjs-enabled=true")
+                .run(ctx -> assertThat(ctx.getBean(RealtimeProperties.class).isSockjsEnabled()).isTrue());
+    }
 }

@@ -1,15 +1,14 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { setupInterceptors } from '../services/api';
+import { migrateUserCache, writeCachedUser } from '../utils/userCache';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('token'));
-  const [user, setUser] = useState(() => {
-    const stored = localStorage.getItem('user');
-    return stored ? JSON.parse(stored) : null;
-  });
+  // Migrates any older cache entry (strips phone etc.) on load.
+  const [user, setUser] = useState(() => migrateUserCache());
   const navigate = useNavigate();
   const redirectPathRef = useRef(null);
 
@@ -25,9 +24,8 @@ export function AuthProvider({ children }) {
 
   const login = useCallback((newToken, newUser) => {
     setToken(newToken);
-    setUser(newUser);
     localStorage.setItem('token', newToken);
-    localStorage.setItem('user', JSON.stringify(newUser));
+    setUser(writeCachedUser(newUser));
 
     const savedPath = redirectPathRef.current || sessionStorage.getItem('redirectPath');
     sessionStorage.removeItem('redirectPath');

@@ -54,6 +54,33 @@ class OutboxRelayTest {
     }
 
     @Test
+    void correlationIdIsSentAsRecordHeader() {
+        OutboxEvent r = row(1, 42, "p1");
+        r.setCorrelationId("req-12345678");
+        when(repository.findTop100ByPublishedAtIsNullOrderByIdAsc()).thenReturn(List.of(r));
+        when(kafkaTemplate.send(any(org.apache.kafka.clients.producer.ProducerRecord.class))).thenReturn(ok());
+
+        relay.relay();
+
+        org.mockito.ArgumentCaptor<org.apache.kafka.clients.producer.ProducerRecord<String, String>> captor =
+                org.mockito.ArgumentCaptor.forClass(org.apache.kafka.clients.producer.ProducerRecord.class);
+        verify(kafkaTemplate).send(captor.capture());
+        var record = captor.getValue();
+        assertThat(record.topic()).isEqualTo(TOPIC);
+        assertThat(record.key()).isEqualTo("42");
+        assertThat(record.value()).isEqualTo("p1");
+        assertThat(new String(record.headers().lastHeader(OutboxRelay.CORRELATION_HEADER).value(),
+                java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("req-12345678");
+        assertThat(r.getPublishedAt()).isNotNull();
+    }
+
+    @Test
+    void rowWithoutCorrelationIdHasNoHeader() {
+        OutboxEvent r = row(1, 42, "p1");
+        assertThat(relay.toRecord(r).headers().lastHeader(OutboxRelay.CORRELATION_HEADER)).isNull();
+    }
+
+    @Test
     void successSendsKeyedByAggregateIdAndMarksPublished() {
         OutboxEvent r = row(1, 42, "{\"a\":1}");
         r.setLastError("old");

@@ -37,7 +37,8 @@ class DiscoveryControllerSecurityTest {
 
     @Configuration
     @Import({DiscoveryController.class, GlobalExceptionHandler.class, SecurityConfig.class,
-            JwtAuthenticationFilter.class, RateLimitFilter.class})
+            JwtAuthenticationFilter.class, RateLimitFilter.class,
+            com.raincheque.realtime.RealtimeConfig.class})
     static class Config {
     }
 
@@ -119,6 +120,58 @@ class DiscoveryControllerSecurityTest {
         mockMvc.perform(options("/api/v1/discovery/events")
                         .header("Origin", "https://evil.example")
                         .header("Access-Control-Request-Method", "GET"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    void preflightReturnsAllowedMethodsAndRequestedHeaders() throws Exception {
+        mockMvc.perform(options("/api/v1/discovery/events")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "authorization, content-type, x-correlation-id"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andExpect(header().string("Access-Control-Allow-Methods",
+                        org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("GET"),
+                                org.hamcrest.Matchers.containsString("POST"),
+                                org.hamcrest.Matchers.containsString("PATCH"),
+                                org.hamcrest.Matchers.containsString("DELETE"))))
+                .andExpect(header().string("Access-Control-Allow-Headers",
+                        org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsStringIgnoringCase("authorization"),
+                                org.hamcrest.Matchers.containsStringIgnoringCase("content-type"),
+                                org.hamcrest.Matchers.containsStringIgnoringCase("x-correlation-id"))))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+    }
+
+    @Test
+    void preflightWithHeaderOutsideListIsRejected() throws Exception {
+        mockMvc.perform(options("/api/v1/discovery/events")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "GET")
+                        .header("Access-Control-Request-Headers", "x-evil-header"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    void actualGetFromAllowedOriginGetsAllowOriginAndExposedHeaders() throws Exception {
+        when(discoveryService.searchBounds(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new DiscoverySearchResponse(List.of(), 0, 100, false));
+        mockMvc.perform(get("/api/v1/discovery/events").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andExpect(header().string("Access-Control-Expose-Headers",
+                        org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("Content-Disposition"),
+                                org.hamcrest.Matchers.containsString("X-Correlation-Id"))));
+    }
+
+    @Test
+    void actualGetFromDisallowedOriginIsRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/discovery/events").header("Origin", "https://evil.example"))
+                .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
     }
 
