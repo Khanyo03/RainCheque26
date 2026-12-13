@@ -16,6 +16,7 @@ Flyway migrations for PostgreSQL/PostGIS. Flyway runs in the `local` and `prod` 
 | `V3__event_location_projection.sql` | migration | PostGIS extension, `event_location` read projection, GiST and status/start indexes. No JPA entity; accessed with JDBC. |
 | `V4__event_location_geometry_index.sql` | migration | GiST expression index on `(location::geometry)` for map-bounds (viewport) queries. |
 | `V5__outbox_correlation_id.sql` | migration | Nullable `event_outbox.correlation_id` (request correlation ID, sent as the Kafka `correlationId` header). |
+| `V6__event_admin_assignments.sql` | migration | `event_admin_assignments` (event_id, user_id, assigned_by, assigned_at): which VENUE_ADMIN users may manage and scan tickets for an event. Cascades on event/user delete. |
 
 V2 was moved from this folder to `db/seed/postgresql` without changing its content. Flyway checksums depend on content, not location, and the `local` profile lists both folders, so a local database that already applied V1–V5 still validates. Prod lists only this folder, so V2 is never applied there; a fresh prod database records V1, V3, V4, V5.
 

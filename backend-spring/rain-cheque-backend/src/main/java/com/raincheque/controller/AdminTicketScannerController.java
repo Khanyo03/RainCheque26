@@ -1,0 +1,43 @@
+package com.raincheque.controller;
+
+import com.raincheque.dto.ScannerEventResponse;
+import com.raincheque.entity.User;
+import com.raincheque.service.TicketScannerService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Admin ticket scanner API. Route security (SecurityConfig) allows only VENUE_ADMIN and ADMIN;
+ * {@link TicketScannerService} then checks access to the specific event on every request.
+ */
+@RestController
+@RequestMapping("/api/v1/admin")
+@RequiredArgsConstructor
+public class AdminTicketScannerController {
+
+    static final int MAX_PAGE_SIZE = 100;
+
+    private final TicketScannerService scannerService;
+
+    /** Events the current admin may scan tickets for. */
+    @GetMapping("/scanner/events")
+    public ResponseEntity<Page<ScannerEventResponse>> listScannableEvents(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal User admin) {
+        PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
+        return ResponseEntity.ok(scannerService.listScannableEvents(admin, pageable));
+    }
+
+    /** Scanner details for one event. 403 unless the admin may manage the event. */
+    @GetMapping("/events/{eventId}/scanner")
+    public ResponseEntity<ScannerEventResponse> getScannerEvent(
+            @PathVariable Long eventId,
+            @AuthenticationPrincipal User admin) {
+        return ResponseEntity.ok(scannerService.getScannerEvent(admin, eventId));
+    }
+}

@@ -5,6 +5,8 @@ import com.raincheque.dto.EventResponse;
 import com.raincheque.dto.ImageUploadResponse;
 import com.raincheque.dto.StatusRequest;
 import com.raincheque.entity.Event;
+import com.raincheque.entity.User;
+import com.raincheque.service.EventAdminAssignmentService;
 import com.raincheque.service.EventService;
 import com.raincheque.service.ImageUploadService;
 import jakarta.validation.Valid;
@@ -14,6 +16,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -24,13 +27,17 @@ public class AdminEventController {
 
     private final EventService eventService;
     private final ImageUploadService imageUploadService;
+    private final EventAdminAssignmentService eventAdminAssignmentService;
 
     /**
-     * Create a new event. Always persisted with DRAFT status.
+     * Create a new event. Always persisted with DRAFT status. The creator is assigned as an
+     * event admin in the same transaction, so they can scan tickets for it.
      */
     @PostMapping
-    public ResponseEntity<EventResponse> createEvent(@Valid @RequestBody EventRequest request) {
-        EventResponse response = eventService.createEvent(request);
+    public ResponseEntity<EventResponse> createEvent(
+            @Valid @RequestBody EventRequest request,
+            @AuthenticationPrincipal User creator) {
+        EventResponse response = eventAdminAssignmentService.createEventAndAssignCreator(request, creator);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

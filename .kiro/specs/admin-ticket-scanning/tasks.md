@@ -3,26 +3,26 @@
 Implement one phase at a time. Inspect the existing project before modifying code.
 
 ## Phase 0 — Repository discovery
-- [ ] Inspect frontend admin routes and route guards.
-- [ ] Inspect backend User roles/authorities and JWT security.
-- [ ] Inspect Event, Ticket and Booking entities and repositories.
-- [ ] Inspect ticket QR generation and exact QR payload currently issued.
-- [ ] Inspect payment/refund/cancellation states and ticket eligibility rules.
-- [ ] Inspect any existing check-in field or check-in entity.
-- [ ] Inspect event-admin assignment/ownership rules.
-- [ ] Inspect API response and exception conventions.
-- [ ] Run baseline frontend and backend tests.
-- [ ] Produce a reuse/change report before coding.
+- [x] Inspect frontend admin routes and route guards.
+- [x] Inspect backend User roles/authorities and JWT security.
+- [x] Inspect Event, Ticket and Booking entities and repositories.
+- [x] Inspect ticket QR generation and exact QR payload currently issued.
+- [x] Inspect payment/refund/cancellation states and ticket eligibility rules.
+- [x] Inspect any existing check-in field or check-in entity.
+- [x] Inspect event-admin assignment/ownership rules.
+- [x] Inspect API response and exception conventions.
+- [x] Run baseline frontend and backend tests. (Backend 572 run, 0 failures, 23 skipped; frontend 415 passed.)
+- [x] Produce a reuse/change report before coding. (Ownership: option A, `event_admin_assignments`.)
 
 Acceptance: Kiro identifies the authoritative ticket model, QR format, admin permission and event ownership checks. No duplicate entities/endpoints are created prematurely.
 
 ## Phase 1 — Backend authorisation and API contract
-- [ ] Confirm existing Event Admin role/authority.
-- [ ] Define endpoint contract and result codes.
-- [ ] Implement backend role enforcement.
-- [ ] Implement event-level admin authorisation.
-- [ ] Test that customers and unrelated admins cannot scan.
-- [ ] Keep existing public/customer APIs unchanged.
+- [x] Confirm existing Event Admin role/authority. (`VENUE_ADMIN`, plus `ADMIN` for all events.)
+- [x] Define endpoint contract and result codes. (See `api-contract.md`.)
+- [x] Implement backend role enforcement.
+- [x] Implement event-level admin authorisation.
+- [x] Test that customers and unrelated admins cannot scan. (Scanner access endpoints; the scan endpoint itself gets the same tests in Phase 2.)
+- [x] Keep existing public/customer APIs unchanged.
 
 Acceptance: direct customer API calls return 403; admins can access only events they may manage.
 

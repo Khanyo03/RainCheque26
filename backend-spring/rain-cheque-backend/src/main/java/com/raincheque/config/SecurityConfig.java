@@ -94,6 +94,12 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/payments/webhook/**").permitAll()
                 .requestMatchers("/api/v1/payments/*/refund").hasAnyRole("ADMIN")
                 .requestMatchers("/api/v1/payments/**").authenticated()
+                // Event admin assignments: platform admins only.
+                .requestMatchers("/api/v1/admin/events/*/admins", "/api/v1/admin/events/*/admins/**").hasRole("ADMIN")
+                // Legacy unscoped check-in endpoint: ADMIN only. VENUE_ADMIN users check in through the
+                // event-scoped scanner API, which verifies their event assignment.
+                .requestMatchers("/api/v1/tickets/validate").hasRole("ADMIN")
+                // Event-level access for the scanner API is checked in EventAdminAuthorisationService.
                 .requestMatchers("/api/v1/admin/**").hasAnyRole("VENUE_ADMIN", "ADMIN")
                 .anyRequest().authenticated();
             })
