@@ -40,19 +40,19 @@ Acceptance: direct customer API calls return 403; admins can access only events 
 Acceptance: valid tickets check in once; invalid/ineligible tickets are rejected; concurrent duplicate scans cannot create multiple successful check-ins.
 
 ## Phase 3 — Admin scanner frontend
-- [ ] Add scanner route inside existing admin route protection.
-- [ ] Add event selector limited to events managed by current admin.
-- [ ] Add camera scanner using a compatible QR library.
-- [ ] Request camera access only after explicit admin action.
-- [ ] Implement camera selection where supported.
-- [ ] Implement start, pause, resume and stop controls.
-- [ ] Stop camera tracks on unmount/navigation.
-- [ ] Prevent duplicate in-flight scan submissions.
-- [ ] Submit decoded payload to backend.
-- [ ] Display clear accepted/rejected outcomes.
-- [ ] Add accessible permission-denied and camera-error states.
-- [ ] Use JSX/JavaScript only; no TSX.
-- [ ] Add frontend tests.
+- [x] Add scanner route inside existing admin route protection. (`/admin/scanner`, `/admin/events/:id/scanner`; "Ticket Scanner" link and per-event scan button in Event Management.)
+- [x] Add event selector limited to events managed by current admin. (`GET /admin/scanner/events`.)
+- [x] Add camera scanner using a compatible QR library. (`@zxing/browser` 0.2.1 + `@zxing/library` 0.23.0; page is lazy-loaded.)
+- [x] Request camera access only after explicit admin action.
+- [x] Implement camera selection where supported.
+- [x] Implement start, pause, resume and stop controls.
+- [x] Stop camera tracks on unmount/navigation.
+- [x] Prevent duplicate in-flight scan submissions. (One request at a time; the same QR is ignored for 3 s after its result.)
+- [x] Submit decoded payload to backend.
+- [x] Display clear accepted/rejected outcomes. (Text headings plus colour; `aria-live="assertive"`.)
+- [x] Add accessible permission-denied and camera-error states. (Denied, no camera, in use, insecure context, unsupported browser.)
+- [x] Use JSX/JavaScript only; no TSX.
+- [x] Add frontend tests. (jsdom with a mocked camera; real-device testing is in Phase 5.)
 
 Acceptance: authorised admin can scan a ticket and see the backend result.
 

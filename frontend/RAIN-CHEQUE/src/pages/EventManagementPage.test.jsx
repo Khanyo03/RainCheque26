@@ -146,6 +146,29 @@ describe('EventManagementPage', () => {
     expect(cancelledBadges.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('links to the ticket scanner', async () => {
+    render(<EventManagementPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Event Management')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Ticket Scanner').closest('a')).toHaveAttribute('href', '/admin/scanner');
+  });
+
+  it('opens the scanner for an event when its scan button is clicked', async () => {
+    render(<EventManagementPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Summer Music Festival').length).toBeGreaterThanOrEqual(1);
+    });
+
+    const scanButtons = screen.getAllByLabelText('Scan tickets for Summer Music Festival');
+    fireEvent.click(scanButtons[0]);
+
+    expect(mockNavigate).toHaveBeenCalledWith('/admin/events/1/scanner');
+  });
+
   it('navigates to edit page when edit button is clicked', async () => {
     render(<EventManagementPage />);
 

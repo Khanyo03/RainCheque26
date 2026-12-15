@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Calendar } from 'lucide-react';
+import { Plus, Pencil, Trash2, Calendar, ScanLine } from 'lucide-react';
 import { adminEventService } from '../services/api';
 import EventFilters from '../components/EventFilters';
 import PaginationControls from '../components/PaginationControls';
@@ -141,13 +141,22 @@ function EventManagementPage() {
       {/* Header */}
       <div className="mb-6 flex flex-col gap-4 border-4 border-black bg-black bg-mx-dots-red mx-dots-sm p-6 shadow-brutal-red sm:flex-row sm:items-center sm:justify-between">
         <h1 className="font-display text-3xl uppercase tracking-tighter text-white md:text-5xl">Event Management</h1>
-        <Link
-          to="/admin/events/new"
-          className="inline-flex shrink-0 items-center gap-2 border-4 border-black bg-red-700 px-4 py-2 font-display uppercase tracking-tight text-white shadow-brutal transition-transform duration-100 hover:-translate-x-[2px] hover:-translate-y-[2px] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
-        >
-          <Plus className="w-4 h-4" />
-          Create New Event
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            to="/admin/scanner"
+            className="inline-flex shrink-0 items-center gap-2 border-4 border-white bg-black px-4 py-2 font-display uppercase tracking-tight text-white transition-transform duration-100 hover:-translate-x-[2px] hover:-translate-y-[2px]"
+          >
+            <ScanLine className="w-4 h-4" />
+            Ticket Scanner
+          </Link>
+          <Link
+            to="/admin/events/new"
+            className="inline-flex shrink-0 items-center gap-2 border-4 border-black bg-red-700 px-4 py-2 font-display uppercase tracking-tight text-white shadow-brutal transition-transform duration-100 hover:-translate-x-[2px] hover:-translate-y-[2px] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+          >
+            <Plus className="w-4 h-4" />
+            Create New Event
+          </Link>
+        </div>
       </div>
 
       {/* Filters */}
@@ -228,6 +237,14 @@ function EventManagementPage() {
                           onStatusChange={(status) => handleStatusChange(event.id, status)}
                         />
                         <button
+                          onClick={() => navigate(`/admin/events/${event.id}/scanner`)}
+                          aria-label={`Scan tickets for ${event.title}`}
+                          title="Scan tickets"
+                          className="border-2 border-black bg-white p-1.5 text-black transition-colors hover:bg-black hover:text-white"
+                        >
+                          <ScanLine className="w-4 h-4" />
+                        </button>
+                        <button
                           onClick={() => navigate(`/admin/events/${event.id}/edit`)}
                           aria-label={`Edit ${event.title}`}
                           className="border-2 border-black bg-white p-1.5 text-black transition-colors hover:bg-black hover:text-white"
@@ -266,6 +283,14 @@ function EventManagementPage() {
                     currentStatus={event.status}
                     onStatusChange={(status) => handleStatusChange(event.id, status)}
                   />
+                  <button
+                    onClick={() => navigate(`/admin/events/${event.id}/scanner`)}
+                    aria-label={`Scan tickets for ${event.title}`}
+                    title="Scan tickets"
+                    className="border-2 border-black bg-white p-1.5 text-black transition-colors hover:bg-black hover:text-white"
+                  >
+                    <ScanLine className="w-4 h-4" />
+                  </button>
                   <button
                     onClick={() => navigate(`/admin/events/${event.id}/edit`)}
                     aria-label={`Edit ${event.title}`}

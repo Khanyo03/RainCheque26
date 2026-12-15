@@ -19,6 +19,7 @@ const EventDiscoveryPage = lazy(() => import('./pages/EventDiscoveryPage'));
 const EventDetailPage = lazy(() => import('./pages/EventDetailPage'));
 const EventManagementPage = lazy(() => import('./pages/EventManagementPage'));
 const EventFormPage = lazy(() => import('./pages/EventFormPage'));
+const AdminTicketScannerPage = lazy(() => import('./pages/AdminTicketScannerPage'));
 
 function App() {
   return (
@@ -41,6 +42,8 @@ function App() {
                 <Route path="/admin/events" element={<AdminRoute><EventManagementPage /></AdminRoute>} />
                 <Route path="/admin/events/new" element={<AdminRoute><EventFormPage /></AdminRoute>} />
                 <Route path="/admin/events/:id/edit" element={<AdminRoute><EventFormPage /></AdminRoute>} />
+                <Route path="/admin/scanner" element={<AdminRoute><AdminTicketScannerPage /></AdminRoute>} />
+                <Route path="/admin/events/:id/scanner" element={<AdminRoute><AdminTicketScannerPage /></AdminRoute>} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Suspense>

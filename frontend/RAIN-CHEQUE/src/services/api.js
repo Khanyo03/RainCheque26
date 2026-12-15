@@ -106,6 +106,13 @@ export const adminEventService = {
   }
 };
 
+// Admin ticket scanner endpoints (VENUE_ADMIN / ADMIN; the backend checks access per event)
+export const adminScannerService = {
+  listEvents: (params = {}) => api.get('/admin/scanner/events', { params }),
+  getEvent: (eventId) => api.get(`/admin/events/${eventId}/scanner`),
+  scan: (eventId, qrPayload) => api.post(`/admin/events/${eventId}/tickets/scan`, { qrPayload }),
+};
+
 // Ticket endpoints
 export const ticketService = {
   getUserTickets: () => api.get('/tickets'),

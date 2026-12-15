@@ -82,6 +82,16 @@ No email, phone or payment details are returned.
 ### Legacy `POST /api/v1/tickets/validate` (changed in Phase 2)
 Still ADMIN only. The signed QR must now be for the `ticketCode` in the request (400 otherwise), and check-in uses the same conditional update, so concurrent calls cannot both succeed.
 
+## Frontend (Phase 3)
+
+- Routes, both inside `AdminRoute` (customers are redirected to `/dashboard`):
+  - `/admin/scanner`: event selector, filled from `GET /api/v1/admin/scanner/events`.
+  - `/admin/events/:id/scanner`: scanner for one event. A 403 from `GET .../scanner` shows "Not authorised" and no camera controls.
+- Entry points: a "Ticket Scanner" link and a scan button on each row of Event Management (`/admin/events`).
+- Camera: `@zxing/browser`. The camera opens only after "Start camera" is pressed, using the back camera by default. Camera selection appears when there is more than one camera. Pause stops sending scans; Stop and leaving the page stop all video tracks.
+- Duplicate protection on the client: one scan request at a time, and the same QR text is ignored for 3 seconds after its result. A failed request allows an immediate retry. The backend's conditional update still prevents double check-ins.
+- Browser requirements: HTTPS (or `localhost`) and `getUserMedia`. The page explains a blocked permission, a missing camera, a camera in use, an insecure connection and an unsupported browser.
+
 ## Planned
 
 ### GET `/api/v1/admin/events/{eventId}/scanner/summary` and GET `/api/v1/admin/events/{eventId}/check-ins` (Phase 4)
