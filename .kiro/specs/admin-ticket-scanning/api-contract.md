@@ -92,7 +92,32 @@ Still ADMIN only. The signed QR must now be for the `ticketCode` in the request 
 - Duplicate protection on the client: one scan request at a time, and the same QR text is ignored for 3 seconds after its result. A failed request allows an immediate retry. The backend's conditional update still prevents double check-ins.
 - Browser requirements: HTTPS (or `localhost`) and `getUserMedia`. The page explains a blocked permission, a missing camera, a camera in use, an insecure connection and an unsupported browser.
 
-## Planned
+## Implemented in Phase 4
 
-### GET `/api/v1/admin/events/{eventId}/scanner/summary` and GET `/api/v1/admin/events/{eventId}/check-ins` (Phase 4)
-Attendance counts and paginated recent check-ins, with the same event-level access check.
+Both endpoints use the same access check as the scanner: 401 without a JWT, 403 if the caller may not manage the event (also for unknown events), and 404 only for an ADMIN and an unknown event.
+
+### GET `/api/v1/admin/events/{eventId}/scanner/summary`
+
+```json
+{ "eventId": 12, "totalEligibleTickets": 120, "checkedInCount": 45, "notCheckedInCount": 75,
+  "checkInPercentage": 37.5, "generatedAt": "2026-12-20T16:31:07.123Z" }
+```
+
+- `checkedInCount`: tickets with status `USED`.
+- `notCheckedInCount`: tickets that would still be accepted by the scan endpoint, meaning ticket `ACTIVE`, booking `CONFIRMED` and no `REFUNDED` payment for the booking.
+- `totalEligibleTickets` = `checkedInCount` + `notCheckedInCount`. Cancelled, expired, unpaid and refunded tickets are excluded unless they were checked in.
+- `checkInPercentage` is rounded to one decimal place; it is 0 when there are no eligible tickets.
+- The event's own status is not applied. If the event is cancelled, the scanner rejects every ticket and the event header shows the status.
+
+### GET `/api/v1/admin/events/{eventId}/check-ins?page=0&size=20`
+Checked-in tickets, newest first (`size` is capped at 100). Returns a Spring `Page` of:
+
+```json
+{ "ticketReference": "TKT-8F3A21C0B9D4", "ticketType": "General Admission", "seatNumber": "A12",
+  "holderName": "Thandi Mokoena", "checkedInAt": "2026-12-20T16:31:07.123456Z", "checkedInBy": "Door Staff" }
+```
+
+Names only; no email, phone or payment details.
+
+### Frontend (Phase 4)
+The scanner page shows an Attendance panel under the scanner: checked in, not yet in, eligible tickets, a progress bar and the 10 latest check-ins. It refreshes after each `VALID_CHECKED_IN`, every 30 seconds (to pick up other scanners' check-ins) and when Refresh is pressed. If a refresh fails, the last numbers stay on screen with a warning.

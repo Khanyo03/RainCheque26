@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ShieldOff } from 'lucide-react';
 import { adminScannerService } from '../services/api';
@@ -6,6 +6,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorAlert from '../components/ErrorAlert';
 import EventSelector from '../components/ticket-scanner/EventSelector';
 import TicketScanner from '../components/ticket-scanner/TicketScanner';
+import AttendancePanel from '../components/ticket-scanner/AttendancePanel';
 
 function parseEventId(raw) {
   if (raw === undefined) return null;
@@ -37,6 +38,7 @@ function AdminTicketScannerPage() {
 
   const [event, setEvent] = useState(null);
   const [eventState, setEventState] = useState(eventId === null ? 'none' : 'loading');
+  const [attendanceToken, setAttendanceToken] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,6 +87,8 @@ function AdminTicketScannerPage() {
       });
     return () => { cancelled = true; };
   }, [eventId]);
+
+  const handleCheckedIn = useCallback(() => setAttendanceToken((t) => t + 1), []);
 
   const handleSelect = (value) => {
     navigate(value ? `/admin/events/${value}/scanner` : '/admin/scanner');
@@ -151,7 +155,12 @@ function AdminTicketScannerPage() {
       {eventState === 'notfound' && <ErrorAlert message="Event not found." />}
       {eventState === 'error' && <ErrorAlert message="Could not load this event. Please try again." />}
 
-      {eventState === 'ready' && event && <TicketScanner key={event.id} eventId={event.id} />}
+      {eventState === 'ready' && event && (
+        <>
+          <TicketScanner key={event.id} eventId={event.id} onCheckedIn={handleCheckedIn} />
+          <AttendancePanel key={`attendance-${event.id}`} eventId={event.id} refreshToken={attendanceToken} />
+        </>
+      )}
     </div>
   );
 }
