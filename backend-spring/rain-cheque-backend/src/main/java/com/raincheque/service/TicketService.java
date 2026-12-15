@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 @Service
@@ -78,13 +79,20 @@ public class TicketService {
             throw new IllegalStateException("Ticket is not active: " + ticket.getStatus());
         }
 
-        ticket.setStatus(TicketStatus.USED);
-        ticket.setUsedAt(LocalDateTime.now());
-        ticket.setValidatedBy(validator);
+        // Conditional update: only one concurrent request can move the ticket from ACTIVE to USED.
+        LocalDateTime usedAt = LocalDateTime.now(ZoneOffset.UTC);
+        int updated = ticketRepository.markAsUsed(ticket.getId(), validator.getId(), usedAt,
+                TicketStatus.USED, TicketStatus.ACTIVE);
+        if (updated != 1) {
+            log.warn("Ticket {} was checked in by another request", ticket.getId());
+            throw new IllegalStateException("Ticket is not active: " + TicketStatus.USED);
+        }
 
-        Ticket saved = ticketRepository.save(ticket);
-        log.info("Ticket {} successfully validated by user {}", saved.getId(), validator.getId());
-        return saved;
+        ticket.setStatus(TicketStatus.USED);
+        ticket.setUsedAt(usedAt);
+        ticket.setValidatedBy(validator);
+        log.info("Ticket {} successfully validated by user {}", ticket.getId(), validator.getId());
+        return ticket;
     }
 
     // =========================

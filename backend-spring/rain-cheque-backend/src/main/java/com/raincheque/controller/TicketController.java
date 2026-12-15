@@ -104,7 +104,10 @@ public class TicketController {
             @RequestBody TicketValidationRequest request,
             @AuthenticationPrincipal User validator) {
 
-        boolean isValid = qrCodeService.verifyTicket(request.qrData());
+        // The signed QR must be for the ticket being checked in, not just any valid ticket.
+        boolean isValid = qrCodeService.verifyAndParse(request.qrData())
+                .map(claims -> claims.ticketCode().equals(request.ticketCode()))
+                .orElse(false);
 
         if (!isValid) {
             return ResponseEntity.badRequest()
