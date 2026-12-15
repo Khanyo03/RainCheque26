@@ -27,15 +27,15 @@ Acceptance: Kiro identifies the authoritative ticket model, QR format, admin per
 Acceptance: direct customer API calls return 403; admins can access only events they may manage.
 
 ## Phase 2 — Ticket validation and atomic check-in
-- [ ] Reuse existing QR token verification or implement a secure opaque/signed token strategy.
-- [ ] Validate ticket existence and authenticity.
-- [ ] Validate event association.
-- [ ] Validate payment, cancellation, refund and ticket status using existing rules.
-- [ ] Implement atomic check-in using a transaction and database constraint/conditional update.
-- [ ] Record server timestamp and admin identity.
-- [ ] Map expected rejections to documented result codes.
-- [ ] Add a migration only if current schema lacks required persistence.
-- [ ] Add unit and database integration tests.
+- [x] Reuse existing QR token verification or implement a secure opaque/signed token strategy. (Existing HMAC-signed PDF payload; constant-time comparison added.)
+- [x] Validate ticket existence and authenticity.
+- [x] Validate event association.
+- [x] Validate payment, cancellation, refund and ticket status using existing rules.
+- [x] Implement atomic check-in using a transaction and database constraint/conditional update.
+- [x] Record server timestamp and admin identity.
+- [x] Map expected rejections to documented result codes.
+- [x] Add a migration only if current schema lacks required persistence. (Not needed: `used_at` and `validated_by` already exist.)
+- [x] Add unit and database integration tests. (H2; PostgreSQL behaviour of the conditional update not yet run.)
 
 Acceptance: valid tickets check in once; invalid/ineligible tickets are rejected; concurrent duplicate scans cannot create multiple successful check-ins.
 

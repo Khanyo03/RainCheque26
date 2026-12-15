@@ -37,25 +37,52 @@ Scanner header details for one event (same shape as above). 403 if the caller ma
 ### Legacy `POST /api/v1/tickets/validate`
 Restricted to `ADMIN`. Previously open to any authenticated user. Not used by the frontend.
 
+## Implemented in Phase 2
+
+### POST `/api/v1/admin/events/{eventId}/tickets/scan`
+Request: `{ "qrPayload": "<decoded QR text>" }` (required, at most 2048 characters; otherwise 400). The payload is the existing PDF QR value, `Base64(ticketId|ticketCode|qrSecret|issuedAt|HMAC-SHA256)`, so tickets already issued keep working. Other request fields are ignored: the server sets the status, time and admin.
+
+Every scan outcome returns 200 with a result code. 401 without a JWT; 403 if the caller may not manage the event; 404 only for an ADMIN and an unknown event.
+
+```json
+{
+  "result": "VALID_CHECKED_IN",
+  "admitted": true,
+  "message": "Ticket accepted. Customer checked in.",
+  "eventId": 12,
+  "ticketReference": "TKT-8F3A21C0B9D4",
+  "ticketType": "General Admission",
+  "seatNumber": "A12",
+  "holderName": "Thandi Mokoena",
+  "checkedInAt": "2026-12-20T16:31:07.123456Z"
+}
+```
+
+Null fields are omitted. Which fields appear depends on the result:
+
+| `result` | When | Fields returned |
+|---|---|---|
+| `VALID_CHECKED_IN` | Ticket valid, eligible and now checked in | all |
+| `ALREADY_CHECKED_IN` | Ticket `USED`, or another scanner won the race | all; `checkedInAt` is the original check-in |
+| `INVALID_TICKET` | Bad format or signature, unknown ticket, code or secret mismatch, `EXPIRED` ticket | none |
+| `WRONG_EVENT` | Ticket belongs to another event | `ticketReference` only |
+| `REFUNDED` | Booking `REFUNDED`, or a payment for the booking is `REFUNDED` | `ticketReference`, `ticketType` |
+| `CANCELLED` | Ticket, booking or event cancelled; booking `FAILED` | `ticketReference`, `ticketType` |
+| `PAYMENT_NOT_CONFIRMED` | Booking not `CONFIRMED` (for example `PENDING`) | `ticketReference`, `ticketType` |
+| `UNAUTHORISED_EVENT` | Caller may not manage the event | returned as HTTP 403, not in a 200 body |
+
+No email, phone or payment details are returned.
+
+**Check-in storage.** Reuses `tickets.status = USED`, `used_at` and `validated_by` (the admin's user ID). There is no new table and no migration. `used_at` holds UTC wall-clock time from Phase 2 onward; values written earlier used the server's local time.
+
+**Duplicate prevention.** The conditional update `TicketRepository.markAsUsed` changes the row only `WHERE status = 'ACTIVE'`. Concurrent scans of one ticket can update it once; the others see 0 rows and get `ALREADY_CHECKED_IN`.
+
+**Logging.** One line per scan with the result code, event ID, ticket ID and admin ID. The QR payload and ticket secret are never logged.
+
+### Legacy `POST /api/v1/tickets/validate` (changed in Phase 2)
+Still ADMIN only. The signed QR must now be for the `ticketCode` in the request (400 otherwise), and check-in uses the same conditional update, so concurrent calls cannot both succeed.
+
 ## Planned
-
-### POST `/api/v1/admin/events/{eventId}/tickets/scan` (Phase 2)
-Request: `{ "qrPayload": "<decoded QR text>" }`. The payload is the existing PDF QR value, `Base64(ticketId|ticketCode|qrSecret|issuedAt|HMAC-SHA256)`.
-
-Expected scan outcomes return 200 with a result code; access failures return 403.
-
-| `result` | When |
-|---|---|
-| `VALID_CHECKED_IN` | Ticket valid, eligible and now checked in |
-| `ALREADY_CHECKED_IN` | Ticket `USED`, or another scanner won the race |
-| `INVALID_TICKET` | Bad signature or format, unknown ticket, code or secret mismatch, `EXPIRED` ticket |
-| `WRONG_EVENT` | Ticket belongs to another event |
-| `REFUNDED` | The booking's payment is `REFUNDED` |
-| `CANCELLED` | Ticket, booking or event cancelled; booking `FAILED` |
-| `PAYMENT_NOT_CONFIRMED` | Booking `PENDING` |
-| `UNAUTHORISED_EVENT` | Caller may not manage the event (HTTP 403) |
-
-Check-in reuses `tickets.status = USED`, `used_at` (server UTC time) and `validated_by` (admin user ID) through the conditional update `TicketRepository.markAsUsed`.
 
 ### GET `/api/v1/admin/events/{eventId}/scanner/summary` and GET `/api/v1/admin/events/{eventId}/check-ins` (Phase 4)
 Attendance counts and paginated recent check-ins, with the same event-level access check.
