@@ -111,6 +111,8 @@ export const adminScannerService = {
   listEvents: (params = {}) => api.get('/admin/scanner/events', { params }),
   getEvent: (eventId) => api.get(`/admin/events/${eventId}/scanner`),
   scan: (eventId, qrPayload) => api.post(`/admin/events/${eventId}/tickets/scan`, { qrPayload }),
+  getSummary: (eventId) => api.get(`/admin/events/${eventId}/scanner/summary`),
+  listCheckIns: (eventId, params = {}) => api.get(`/admin/events/${eventId}/check-ins`, { params }),
 };
 
 // Ticket endpoints

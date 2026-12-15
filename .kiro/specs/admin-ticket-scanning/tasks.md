@@ -57,12 +57,12 @@ Acceptance: valid tickets check in once; invalid/ineligible tickets are rejected
 Acceptance: authorised admin can scan a ticket and see the backend result.
 
 ## Phase 4 — Attendance dashboard and history
-- [ ] Implement attendance summary endpoint.
-- [ ] Implement paginated recent check-in endpoint.
-- [ ] Add checked-in, remaining and eligible ticket counts.
-- [ ] Refresh counts after successful scan.
-- [ ] Restrict summary/history to authorised event admins.
-- [ ] Test count correctness and event-level access.
+- [x] Implement attendance summary endpoint. (`GET .../scanner/summary`.)
+- [x] Implement paginated recent check-in endpoint. (`GET .../check-ins`, newest first, size capped at 100.)
+- [x] Add checked-in, remaining and eligible ticket counts. (Same eligibility rules as the scan endpoint.)
+- [x] Refresh counts after successful scan. (Also every 30 s and on demand.)
+- [x] Restrict summary/history to authorised event admins.
+- [x] Test count correctness and event-level access.
 
 Acceptance: admins see accurate attendance data only for authorised events.
 

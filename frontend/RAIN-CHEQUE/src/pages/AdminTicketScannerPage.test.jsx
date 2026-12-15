@@ -27,6 +27,8 @@ vi.mock('../services/api', () => ({
     listEvents: vi.fn(),
     getEvent: vi.fn(),
     scan: vi.fn(),
+    getSummary: vi.fn(),
+    listCheckIns: vi.fn(),
   },
 }));
 
@@ -89,6 +91,10 @@ describe('AdminTicketScannerPage', () => {
     });
     adminScannerService.listEvents.mockResolvedValue({ data: { content: [EVENT] } });
     adminScannerService.getEvent.mockResolvedValue({ data: EVENT });
+    adminScannerService.getSummary.mockResolvedValue({
+      data: { eventId: 7, totalEligibleTickets: 10, checkedInCount: 0, notCheckedInCount: 10, checkInPercentage: 0 },
+    });
+    adminScannerService.listCheckIns.mockResolvedValue({ data: { content: [] } });
   });
 
   describe('camera', () => {
@@ -215,6 +221,25 @@ describe('AdminTicketScannerPage', () => {
       expect(scanResult()).toHaveTextContent('Thandi Mokoena');
       expect(scanResult()).toHaveTextContent('General Admission');
       expect(scanResult()).toHaveTextContent('TKT-ABC123');
+    });
+
+    it('refreshes attendance after a successful check-in, but not after a rejection', async () => {
+      await openScanner();
+      await waitFor(() => expect(adminScannerService.getSummary).toHaveBeenCalledTimes(1));
+      await startCamera();
+
+      adminScannerService.scan.mockResolvedValueOnce({ data: { result: 'ALREADY_CHECKED_IN', admitted: false } });
+      await detect('used-ticket');
+      expect(adminScannerService.getSummary).toHaveBeenCalledTimes(1);
+
+      adminScannerService.getSummary.mockResolvedValue({
+        data: { eventId: 7, totalEligibleTickets: 10, checkedInCount: 1, notCheckedInCount: 9, checkInPercentage: 10 },
+      });
+      adminScannerService.scan.mockResolvedValueOnce({ data: { result: 'VALID_CHECKED_IN', admitted: true } });
+      await detect('new-ticket');
+
+      await waitFor(() => expect(adminScannerService.getSummary).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText('10% checked in')).toBeInTheDocument();
     });
 
     it.each([

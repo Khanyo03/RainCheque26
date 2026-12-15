@@ -1,7 +1,11 @@
 package com.raincheque.repository;
 
+import com.raincheque.entity.Booking;
 import com.raincheque.entity.Ticket;
 import com.raincheque.entity.TicketStatus; // assuming you have an enum for status
+import com.raincheque.payment.PaymentStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -43,6 +47,27 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
     @Query("SELECT COUNT(t) FROM Ticket t WHERE t.booking.event.id = :eventId AND t.status = :status")
     Long countTicketsByEventAndStatus(@Param("eventId") Long eventId,
                                       @Param("status") TicketStatus status);
+
+    /**
+     * Tickets for the event that can still be checked in, using the same rules as the scan
+     * endpoint: ticket ACTIVE, booking in the given (confirmed) status, and no refunded payment.
+     */
+    @Query("SELECT COUNT(t) FROM Ticket t WHERE t.booking.event.id = :eventId AND t.status = :activeStatus " +
+           "AND t.booking.status = :confirmedStatus AND NOT EXISTS (" +
+           "SELECT p.id FROM Payment p WHERE p.booking = t.booking AND p.status = :refundedStatus)")
+    long countAdmittable(@Param("eventId") Long eventId,
+                         @Param("activeStatus") TicketStatus activeStatus,
+                         @Param("confirmedStatus") Booking.BookingStatus confirmedStatus,
+                         @Param("refundedStatus") PaymentStatus refundedStatus);
+
+    /** Checked-in tickets for the event, newest first, with tier, holder and admin loaded. */
+    @Query(value = "SELECT t FROM Ticket t JOIN FETCH t.ticketTier JOIN FETCH t.booking b JOIN FETCH b.user " +
+                   "LEFT JOIN FETCH t.validatedBy WHERE b.event.id = :eventId AND t.status = :usedStatus " +
+                   "ORDER BY t.usedAt DESC, t.id DESC",
+           countQuery = "SELECT COUNT(t) FROM Ticket t WHERE t.booking.event.id = :eventId AND t.status = :usedStatus")
+    Page<Ticket> findCheckIns(@Param("eventId") Long eventId,
+                              @Param("usedStatus") TicketStatus usedStatus,
+                              Pageable pageable);
 
     @Transactional
     @Modifying

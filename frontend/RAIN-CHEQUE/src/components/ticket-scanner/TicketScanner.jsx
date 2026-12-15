@@ -32,7 +32,7 @@ export function scanErrorMessage(err) {
  * Camera preview, controls and the latest result for one event. Mount with key={eventId}
  * so switching events releases the camera and clears the previous result.
  */
-function TicketScanner({ eventId }) {
+function TicketScanner({ eventId, onCheckedIn }) {
   const videoRef = useRef(null);
   const inFlightRef = useRef(false);
   const lastRef = useRef({ payload: null, at: 0 });
@@ -51,6 +51,9 @@ function TicketScanner({ eventId }) {
       const response = await adminScannerService.scan(eventId, payload);
       setResult({ kind: 'response', data: response.data });
       lastRef.current = { payload, at: Date.now() };
+      if (response.data?.result === 'VALID_CHECKED_IN') {
+        onCheckedIn?.();
+      }
     } catch (err) {
       setResult({ kind: 'error', message: scanErrorMessage(err) });
       // Allow an immediate retry of the same ticket after a failed request.
@@ -59,7 +62,7 @@ function TicketScanner({ eventId }) {
       inFlightRef.current = false;
       setSubmitting(false);
     }
-  }, [eventId]);
+  }, [eventId, onCheckedIn]);
 
   const scanner = useQrScanner({ videoRef, onDetect: handleDetect });
   const cameraOpen = scanner.status === 'scanning' || scanner.status === 'paused';
